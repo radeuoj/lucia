@@ -77,6 +77,24 @@ function CheckIcon() {
   );
 }
 
+function ChevronIcon() {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      width="12"
+      height="12"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 6l4 4 4-4" />
+    </svg>
+  );
+}
+
 function Dots() {
   return (
     <span className="dots" aria-hidden="true">
@@ -102,6 +120,10 @@ export default function App() {
   const [input, setInput] = useState("");
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  // Model used for the next reply; loaded from and switched through the server.
+  const [model, setModelState] = useState<string | null>(null);
+  const [models, setModels] = useState<string[]>([]);
+  const [switchingModel, setSwitchingModel] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   // Latest viewed chat id, for async callbacks that finish after the user may
   // have navigated elsewhere.
@@ -133,8 +155,45 @@ export default function App() {
   }, [refreshSessions]);
 
   useEffect(() => {
+    let cancelled = false;
+    api
+      .listModels()
+      .then((info) => {
+        if (cancelled) return;
+        setModels(info.models);
+        setModelState(info.current);
+      })
+      .catch((e) => {
+        if (!cancelled) setError(messageOf(e));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "auto" });
   }, [messages, activeStream]);
+
+  async function changeModel(next: string) {
+    if (next === model || switchingModel) return;
+    setError(null);
+    setSwitchingModel(true);
+    try {
+      const info = await api.setModel(next);
+      setModelState(info.current);
+      setModels((prev) =>
+        prev.includes(info.current) ? prev : [...prev, info.current].sort(),
+      );
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setSwitchingModel(false);
+    }
+  }
+
+  const modelOptions =
+    model !== null && !models.includes(model) ? [...models, model].sort() : models;
 
   /** Go to the front page. No session is created until the first message is sent. */
   function newChat() {
@@ -409,40 +468,66 @@ export default function App() {
               void send();
             }}
           >
-            {landing && <div className="landing-wordmark">lucia</div>}
-            <div className="composer-box">
-              <textarea
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={onComposerKeyDown}
-                placeholder="Write a message…"
-                rows={1}
-                aria-label="Message"
-              />
-              <button
-                type="submit"
-                className="send"
-                aria-label="Send"
-                disabled={busy || input.trim() === ""}
-              >
-                {busy ? (
-                  <Dots />
-                ) : (
-                  <svg
-                    viewBox="0 0 16 16"
-                    width="16"
-                    height="16"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" />
-                  </svg>
-                )}
-              </button>
+            <div className="composer-main">
+              {landing && <div className="landing-wordmark">lucia</div>}
+              <div className="composer-box">
+                <textarea
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={onComposerKeyDown}
+                  placeholder="Write a message…"
+                  rows={1}
+                  aria-label="Message"
+                />
+                <button
+                  type="submit"
+                  className="send"
+                  aria-label="Send"
+                  disabled={busy || input.trim() === ""}
+                >
+                  {busy ? (
+                    <Dots />
+                  ) : (
+                    <svg
+                      viewBox="0 0 16 16"
+                      width="16"
+                      height="16"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" />
+                    </svg>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <div className="composer-footer">
+              <div className="model-picker">
+                <select
+                  className="model-select"
+                  value={model ?? ""}
+                  onChange={(e) => void changeModel(e.target.value)}
+                  disabled={model === null || switchingModel}
+                  aria-label="Model"
+                  title="Model"
+                >
+                  {model === null ? (
+                    <option value="">Loading model…</option>
+                  ) : (
+                    modelOptions.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))
+                  )}
+                </select>
+                <ChevronIcon />
+              </div>
             </div>
           </form>
         </div>

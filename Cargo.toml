@@ -7,7 +7,7 @@ edition = "2024"
 anyhow = "1.0.105"
 axum = "0.8.9"
 tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "net", "sync"] }
-async-openai = { version = "0.43.0", features = ["chat-completion"] }
+async-openai = { version = "0.43.0", features = ["chat-completion", "model"] }
 futures = "0.3.34"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

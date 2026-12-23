@@ -40,6 +40,23 @@ export function deleteSession(id: string): Promise<void> {
   return request<void>(`/sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
+export interface ModelsInfo {
+  current: string;
+  models: string[];
+}
+
+export function listModels(): Promise<ModelsInfo> {
+  return request<ModelsInfo>("/models");
+}
+
+export function setModel(model: string): Promise<{ current: string }> {
+  return request<{ current: string }>("/model", {
+    method: "PUT",
+    headers: jsonHeaders,
+    body: JSON.stringify({ model }),
+  });
+}
+
 export interface StreamHandlers {
   onDelta: (text: string) => void;
   onDone: (message: Message) => void;

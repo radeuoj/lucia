@@ -91,6 +91,22 @@ fn session_title(session: &Session) -> Option<String> {
         })
 }
 
+#[derive(Debug, Deserialize)]
+pub struct SelectModelBody {
+    pub model: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ModelsView {
+    pub current: String,
+    pub models: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ModelView {
+    pub current: String,
+}
+
 // SSE event payloads: the client gets these as `data: {...}` under a named event.
 
 #[derive(Debug, Serialize)]
@@ -112,6 +128,36 @@ pub struct ErrorEvent<'a> {
 
 pub async fn health() -> &'static str {
     "ok"
+}
+
+/// Current model plus the list of models available from the upstream provider.
+/// If the provider can't be listed, still returns the current model so the UI
+/// can keep showing and selecting it.
+pub async fn list_models(State(state): State<AppState>) -> Json<ModelsView> {
+    let current = state.model.read().await.clone();
+    let mut models: Vec<String> = match state.client.models().list().await {
+        Ok(response) => response.data.into_iter().map(|m| m.id).collect(),
+        Err(_) => Vec::new(),
+    };
+    if !models.iter().any(|m| m == &current) {
+        models.push(current.clone());
+    }
+    models.sort();
+    models.dedup();
+    Json(ModelsView { current, models })
+}
+
+/// Change the model used for subsequent replies.
+pub async fn select_model(
+    State(state): State<AppState>,
+    Json(body): Json<SelectModelBody>,
+) -> Result<Json<ModelView>, ApiError> {
+    let model = body.model.trim().to_string();
+    if model.is_empty() {
+        return Err(error(StatusCode::BAD_REQUEST, "model must not be empty"));
+    }
+    *state.model.write().await = model.clone();
+    Ok(Json(ModelView { current: model }))
 }
 
 pub async fn create_session(
@@ -217,9 +263,10 @@ pub async fn post_message(
     };
 
     // Start the upstream call before saving anything, so a provider error is a
-    // real HTTP error and leaves the session untouched.
-    let request = match upstream::build_request(&state.model, system.as_deref(), &history, &content)
-    {
+    // real HTTP error and leaves the session untouched. Snapshot the model so a
+    // switch while streaming only affects later replies.
+    let model = state.model.read().await.clone();
+    let request = match upstream::build_request(&model, system.as_deref(), &history, &content) {
         Ok(request) => request,
         Err(e) => {
             clear_busy(&state, &id).await;

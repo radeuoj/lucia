@@ -26,7 +26,7 @@ async fn main() -> Result<()> {
     let state = AppState {
         store: Default::default(),
         client: Arc::new(Client::with_config(config)),
-        model: model.clone().into(),
+        model: Arc::new(tokio::sync::RwLock::new(model.clone())),
     };
 
     // Serve the built web UI (web/dist) alongside the API when it exists.

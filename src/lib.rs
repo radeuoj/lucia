@@ -5,7 +5,11 @@ pub mod upstream;
 use std::sync::Arc;
 
 use async_openai::{Client, config::OpenAIConfig};
-use axum::{Router, routing::get};
+use axum::{
+    Router,
+    routing::{get, put},
+};
+use tokio::sync::RwLock;
 
 use crate::session::Store;
 
@@ -13,12 +17,15 @@ use crate::session::Store;
 pub struct AppState {
     pub store: Store,
     pub client: Arc<Client<OpenAIConfig>>,
-    pub model: Arc<str>,
+    /// Model used for new replies; can be changed at runtime via `PUT /model`.
+    pub model: Arc<RwLock<String>>,
 }
 
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/health", get(api::health))
+        .route("/models", get(api::list_models))
+        .route("/model", put(api::select_model))
         .route(
             "/sessions",
             get(api::list_sessions).post(api::create_session),

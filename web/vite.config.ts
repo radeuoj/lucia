@@ -11,6 +11,8 @@ export default defineConfig({
     proxy: {
       "/sessions": api,
       "/health": api,
+      "/models": api,
+      "/model": api,
     },
   },
 });
