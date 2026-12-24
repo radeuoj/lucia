@@ -12,7 +12,6 @@ export default defineConfig({
       "/sessions": api,
       "/health": api,
       "/models": api,
-      "/model": api,
     },
   },
 });

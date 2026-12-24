@@ -13,6 +13,7 @@ A small, personal AI chat harness: a headless **Rust** API that streams replies 
 ## Features
 
 - Streaming chat with token-by-token replies, each chunk fading in as it arrives.
+- Per-chat model picker under the composer: each chat remembers its own model, new chats start with the first model the provider lists, and changing it applies to that chat's subsequent replies.
 - Multiple chats with per-session history, titles derived from the first message, and copy-to-clipboard for replies.
 - **Concurrent generation**: each chat generates independently — you can switch chats, start a new one, or delete a chat while another reply is still streaming.
 - Delete a chat from the sidebar with an inline confirmation step.
@@ -22,7 +23,7 @@ A small, personal AI chat harness: a headless **Rust** API that streams replies 
 
 - [Rust](https://rustup.rs/) (edition 2024, so 1.85+)
 - [Bun](https://bun.sh/) for building the web client
-- An OpenAI-compatible chat completions endpoint. The defaults target [Ollama](https://ollama.com/) running on the Windows host, but any OpenAI-compatible server works by setting `LUCIA_BASE_URL`.
+- An OpenAI-compatible chat completions endpoint (e.g. [Ollama](https://ollama.com/)). You must point `LUCIA_BASE_URL` at it; there is no built-in default. Each chat picks its own model from the provider's list; new chats start with the first one listed.
 
 ## Quick start
 
@@ -46,8 +47,7 @@ All configuration is via environment variables:
 | Variable | Default | Description |
 | --- | --- | --- |
 | `LUCIA_PORT` | `3000` | Port the HTTP server listens on (`127.0.0.1`). |
-| `LUCIA_BASE_URL` | `http://172.25.144.1:11434/v1` | Base URL of the OpenAI-compatible provider (includes `/v1`). |
-| `LUCIA_MODEL` | `gemma4` | Model name sent to the provider. |
+| `LUCIA_BASE_URL` | *(required)* | Base URL of the OpenAI-compatible provider (includes `/v1`). The server refuses to start without it. |
 | `LUCIA_API_KEY` | *(unset)* | Bearer token for the provider, if it needs one. |
 | `LUCIA_WEB_DIR` | `web/dist` | Directory of the built frontend to serve. If missing, the server runs API-only. |
 
@@ -55,10 +55,10 @@ Examples:
 
 ```sh
 # Local Ollama on the same machine
-LUCIA_BASE_URL=http://127.0.0.1:11434/v1 LUCIA_MODEL=qwen3.8:latest cargo run
+LUCIA_BASE_URL=http://127.0.0.1:11434/v1 cargo run
 
 # Remote OpenAI-compatible API
-LUCIA_BASE_URL=https://api.example.com/v1 LUCIA_API_KEY=sk-... LUCIA_MODEL=some-model cargo run
+LUCIA_BASE_URL=https://api.example.com/v1 LUCIA_API_KEY=sk-... cargo run
 ```
 
 ### Development
@@ -79,10 +79,12 @@ No `/v1` prefix. All endpoints are JSON unless noted; errors look like `{"error"
 | Method | Path | Description |
 | --- | --- | --- |
 | `GET` | `/health` | Returns plain text `ok`. |
-| `POST` | `/sessions` | Create a session. Body is optional: `{"system": "..."}` sets a system prompt. Returns `201` with the session. |
+| `GET` | `/models` | Models available from the provider, sorted alphabetically: `{"models": ["..."]}`. Empty if the provider can't be listed. |
+| `POST` | `/sessions` | Create a session. Body: `{"model": "..."}`, plus optional `"system": "..."` for a system prompt. `model` is required (`400` if missing/empty). Returns `201` with the session. |
 | `GET` | `/sessions` | List chats, **newest first**. Summaries: `id`, `title`, `message_count`, `created_at`. |
-| `GET` | `/sessions/{id}` | Get a session with its full message history. `404` if unknown. |
-| `POST` | `/sessions/{id}` | Send a user message (`{"content": "..."}`) and stream the reply as SSE. |
+| `GET` | `/sessions/{id}` | Get a session with its model and full message history. `404` if unknown. |
+| `POST` | `/sessions/{id}` | Send a user message (`{"content": "..."}`) and stream the reply as SSE, using the session's model. |
+| `PUT` | `/sessions/{id}/model` | Change the model used for this session's subsequent replies. Body: `{"model": "..."}`; returns the updated session. `400` if empty, `404` if unknown. |
 | `DELETE` | `/sessions/{id}` | Delete a session. `204` on success, `404` if unknown. |
 
 Session objects look like:
@@ -90,6 +92,7 @@ Session objects look like:
 ```json
 {
   "id": "s1",
+  "model": "gemma4:latest",
   "system": null,
   "messages": [
     { "role": "user", "content": "Hello" },
@@ -134,13 +137,20 @@ Other responses from this endpoint:
 #### Example
 
 ```sh
-# create a session
-curl -s -X POST http://localhost:3000/sessions
+# create a session (a model is required)
+curl -s -X POST http://localhost:3000/sessions \
+  -H 'content-type: application/json' \
+  -d '{"model":"gemma4:latest"}'
 
 # stream a reply (use -N to disable curl's buffering)
 curl -N -X POST http://localhost:3000/sessions/s1 \
   -H 'content-type: application/json' \
   -d '{"content":"Write a haiku about Rust"}'
+
+# switch this chat's model
+curl -s -X PUT http://localhost:3000/sessions/s1/model \
+  -H 'content-type: application/json' \
+  -d '{"model":"qwen3.8:latest"}'
 
 # list chats, newest first
 curl -s http://localhost:3000/sessions

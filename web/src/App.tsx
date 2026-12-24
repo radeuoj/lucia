@@ -120,9 +120,13 @@ export default function App() {
   const [input, setInput] = useState("");
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
-  // Model used for the next reply; loaded from and switched through the server.
-  const [model, setModelState] = useState<string | null>(null);
+  // Models available from the provider (loaded once).
   const [models, setModels] = useState<string[]>([]);
+  const [modelsLoaded, setModelsLoaded] = useState(false);
+  // Landing page: model the next session will be created with (first available by default).
+  const [draftModel, setDraftModel] = useState<string | null>(null);
+  // Model stored on the currently viewed session.
+  const [sessionModel, setSessionModel] = useState<string | null>(null);
   const [switchingModel, setSwitchingModel] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   // Latest viewed chat id, for async callbacks that finish after the user may
@@ -135,6 +139,12 @@ export default function App() {
   const landing = activeId === null;
   const activeStream = activeId !== null ? streams[activeId] : undefined;
   const busy = creating || activeStream !== undefined;
+  // What the picker shows: the draft on the landing page, otherwise the session's model.
+  const selectedModel = landing ? draftModel : sessionModel;
+  const modelOptions =
+    selectedModel !== null && !models.includes(selectedModel)
+      ? [...models, selectedModel].sort()
+      : models;
 
   /** Change the viewed chat, keeping the ref in sync immediately. */
   function showSession(id: string | null) {
@@ -161,10 +171,14 @@ export default function App() {
       .then((info) => {
         if (cancelled) return;
         setModels(info.models);
-        setModelState(info.current);
+        // Default for a new chat: the first model the provider lists.
+        setDraftModel(info.models[0] ?? null);
       })
       .catch((e) => {
         if (!cancelled) setError(messageOf(e));
+      })
+      .finally(() => {
+        if (!cancelled) setModelsLoaded(true);
       });
     return () => {
       cancelled = true;
@@ -176,14 +190,21 @@ export default function App() {
   }, [messages, activeStream]);
 
   async function changeModel(next: string) {
-    if (next === model || switchingModel) return;
+    if (next === selectedModel || switchingModel) return;
+    if (landing) {
+      // No session yet: just remember the choice for the chat about to be created.
+      setDraftModel(next);
+      return;
+    }
+    const id = activeId;
+    if (id === null) return;
     setError(null);
     setSwitchingModel(true);
     try {
-      const info = await api.setModel(next);
-      setModelState(info.current);
+      const session = await api.selectSessionModel(id, next);
+      if (activeIdRef.current === id) setSessionModel(session.model);
       setModels((prev) =>
-        prev.includes(info.current) ? prev : [...prev, info.current].sort(),
+        prev.includes(session.model) ? prev : [...prev, session.model].sort(),
       );
     } catch (e) {
       setError(messageOf(e));
@@ -192,9 +213,6 @@ export default function App() {
     }
   }
 
-  const modelOptions =
-    model !== null && !models.includes(model) ? [...models, model].sort() : models;
-
   /** Go to the front page. No session is created until the first message is sent. */
   function newChat() {
     selectSeqRef.current++;
@@ -202,6 +220,8 @@ export default function App() {
     setCopiedIndex(null);
     setConfirmingId(null);
     showSession(null);
+    setSessionModel(null);
+    setDraftModel(models[0] ?? null);
     setMessages([]);
     setInput("");
   }
@@ -219,6 +239,7 @@ export default function App() {
       const session = await api.getSession(id);
       if (selectSeqRef.current !== seq) return;
       showSession(session.id);
+      setSessionModel(session.model);
       setMessages(session.messages);
     } catch (e) {
       if (selectSeqRef.current !== seq) return;
@@ -243,6 +264,8 @@ export default function App() {
       if (activeIdRef.current === id) {
         selectSeqRef.current++;
         showSession(null);
+        setSessionModel(null);
+        setDraftModel(models[0] ?? null);
         setMessages([]);
         setCopiedIndex(null);
         setInput("");
@@ -269,6 +292,9 @@ export default function App() {
     const viewing = activeId;
     // A chat can only handle one reply at a time (the server answers 409 too).
     if (viewing !== null && streams[viewing] !== undefined) return;
+    // A new chat needs a model to be created with.
+    const newChatModel = viewing === null ? draftModel : null;
+    if (viewing === null && newChatModel === null) return;
 
     setError(null);
     setCopiedIndex(null);
@@ -280,12 +306,13 @@ export default function App() {
       // On the front page, the first message creates the session.
       setCreating(true);
       try {
-        const session = await api.createSession();
+        const session = await api.createSession(newChatModel as string);
         id = session.id;
         setStreams((prev) => ({ ...prev, [id]: [] }));
         // Only follow the new chat if the user is still on the front page.
         if (activeIdRef.current === null) {
           showSession(id);
+          setSessionModel(session.model);
           setMessages([{ role: "user", content }]);
         }
         void refreshSessions();
@@ -483,7 +510,7 @@ export default function App() {
                   type="submit"
                   className="send"
                   aria-label="Send"
-                  disabled={busy || input.trim() === ""}
+                  disabled={busy || input.trim() === "" || (landing && draftModel === null)}
                 >
                   {busy ? (
                     <Dots />
@@ -510,14 +537,14 @@ export default function App() {
               <div className="model-picker">
                 <select
                   className="model-select"
-                  value={model ?? ""}
+                  value={selectedModel ?? ""}
                   onChange={(e) => void changeModel(e.target.value)}
-                  disabled={model === null || switchingModel}
+                  disabled={selectedModel === null || switchingModel}
                   aria-label="Model"
                   title="Model"
                 >
-                  {model === null ? (
-                    <option value="">Loading model…</option>
+                  {selectedModel === null ? (
+                    <option value="">{modelsLoaded ? "No models available" : "Loading models…"}</option>
                   ) : (
                     modelOptions.map((m) => (
                       <option key={m} value={m}>

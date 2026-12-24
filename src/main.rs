@@ -8,9 +8,9 @@ use tower_http::services::{ServeDir, ServeFile};
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let base_url = std::env::var("LUCIA_BASE_URL")
-        .unwrap_or_else(|_| "http://172.25.144.1:11434/v1".to_string());
-    let model = std::env::var("LUCIA_MODEL").unwrap_or_else(|_| "gemma4".to_string());
+    let base_url = std::env::var("LUCIA_BASE_URL").context(
+        "LUCIA_BASE_URL must be set to the provider's base URL (e.g. http://localhost:11434/v1)",
+    )?;
     let port: u16 = std::env::var("LUCIA_PORT")
         .ok()
         .and_then(|p| p.parse().ok())
@@ -26,7 +26,6 @@ async fn main() -> Result<()> {
     let state = AppState {
         store: Default::default(),
         client: Arc::new(Client::with_config(config)),
-        model: Arc::new(tokio::sync::RwLock::new(model.clone())),
     };
 
     // Serve the built web UI (web/dist) alongside the API when it exists.
@@ -49,7 +48,7 @@ async fn main() -> Result<()> {
     let listener = TcpListener::bind(addr)
         .await
         .with_context(|| format!("binding {addr}"))?;
-    eprintln!("lucia listening on http://{addr} (model: {model}, upstream: {base_url})");
+    eprintln!("lucia listening on http://{addr} (upstream: {base_url})");
 
     axum::serve(listener, app).await?;
     Ok(())

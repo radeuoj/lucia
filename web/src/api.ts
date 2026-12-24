@@ -24,11 +24,11 @@ export function listSessions(): Promise<SessionSummary[]> {
   return request<SessionSummary[]>("/sessions");
 }
 
-export function createSession(system?: string): Promise<Session> {
+export function createSession(model: string, system?: string): Promise<Session> {
   return request<Session>("/sessions", {
     method: "POST",
     headers: jsonHeaders,
-    body: JSON.stringify(system ? { system } : {}),
+    body: JSON.stringify(system ? { model, system } : { model }),
   });
 }
 
@@ -41,7 +41,6 @@ export function deleteSession(id: string): Promise<void> {
 }
 
 export interface ModelsInfo {
-  current: string;
   models: string[];
 }
 
@@ -49,8 +48,8 @@ export function listModels(): Promise<ModelsInfo> {
   return request<ModelsInfo>("/models");
 }
 
-export function setModel(model: string): Promise<{ current: string }> {
-  return request<{ current: string }>("/model", {
+export function selectSessionModel(id: string, model: string): Promise<Session> {
+  return request<Session>(`/sessions/${encodeURIComponent(id)}/model`, {
     method: "PUT",
     headers: jsonHeaders,
     body: JSON.stringify({ model }),

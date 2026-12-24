@@ -7,6 +7,7 @@ export interface Message {
 
 export interface Session {
   id: string;
+  model: string;
   system: string | null;
   messages: Message[];
   created_at: number;

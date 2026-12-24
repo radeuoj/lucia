@@ -38,6 +38,9 @@ fn error(status: StatusCode, message: impl Into<String>) -> ApiError {
 
 #[derive(Debug, Deserialize)]
 pub struct CreateSessionBody {
+    /// Required; the session's model for all of its replies.
+    #[serde(default)]
+    pub model: String,
     #[serde(default)]
     pub system: Option<String>,
 }
@@ -50,6 +53,7 @@ pub struct PostMessageBody {
 #[derive(Debug, Serialize)]
 pub struct SessionView {
     pub id: String,
+    pub model: String,
     pub system: Option<String>,
     pub messages: Vec<Message>,
     pub created_at: u64,
@@ -59,6 +63,7 @@ impl From<&Session> for SessionView {
     fn from(s: &Session) -> Self {
         Self {
             id: s.id.clone(),
+            model: s.model.clone(),
             system: s.system.clone(),
             messages: s.messages.clone(),
             created_at: s.created_at,
@@ -98,13 +103,7 @@ pub struct SelectModelBody {
 
 #[derive(Debug, Serialize)]
 pub struct ModelsView {
-    pub current: String,
     pub models: Vec<String>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct ModelView {
-    pub current: String,
 }
 
 // SSE event payloads: the client gets these as `data: {...}` under a named event.
@@ -130,47 +129,56 @@ pub async fn health() -> &'static str {
     "ok"
 }
 
-/// Current model plus the list of models available from the upstream provider.
-/// If the provider can't be listed, still returns the current model so the UI
-/// can keep showing and selecting it.
+/// Models available from the upstream provider, sorted alphabetically.
+/// Returns an empty list if the provider can't be reached.
 pub async fn list_models(State(state): State<AppState>) -> Json<ModelsView> {
-    let current = state.model.read().await.clone();
     let mut models: Vec<String> = match state.client.models().list().await {
         Ok(response) => response.data.into_iter().map(|m| m.id).collect(),
         Err(_) => Vec::new(),
     };
-    if !models.iter().any(|m| m == &current) {
-        models.push(current.clone());
-    }
     models.sort();
     models.dedup();
-    Json(ModelsView { current, models })
+    Json(ModelsView { models })
 }
 
-/// Change the model used for subsequent replies.
+/// Change the model used for a session's subsequent replies.
 pub async fn select_model(
     State(state): State<AppState>,
+    Path(id): Path<String>,
     Json(body): Json<SelectModelBody>,
-) -> Result<Json<ModelView>, ApiError> {
+) -> Result<Json<SessionView>, ApiError> {
     let model = body.model.trim().to_string();
     if model.is_empty() {
         return Err(error(StatusCode::BAD_REQUEST, "model must not be empty"));
     }
-    *state.model.write().await = model.clone();
-    Ok(Json(ModelView { current: model }))
+    let mut sessions = state.store.write().await;
+    let session = sessions
+        .get_mut(&id)
+        .ok_or_else(|| error(StatusCode::NOT_FOUND, format!("session {id} not found")))?;
+    session.model = model;
+    Ok(Json(SessionView::from(&*session)))
 }
 
 pub async fn create_session(
     State(state): State<AppState>,
     body: Option<Json<CreateSessionBody>>,
 ) -> Result<(StatusCode, Json<SessionView>), ApiError> {
+    let body = body.map(|Json(b)| b).unwrap_or(CreateSessionBody {
+        model: String::new(),
+        system: None,
+    });
+    let model = body.model.trim().to_string();
+    if model.is_empty() {
+        return Err(error(StatusCode::BAD_REQUEST, "model is required"));
+    }
     let system = body
-        .and_then(|Json(b)| b.system)
+        .system
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
 
     let session = Session {
         id: new_id(),
+        model,
         system,
         messages: Vec::new(),
         created_at: unix_now(),
@@ -246,8 +254,9 @@ pub async fn post_message(
         return Err(error(StatusCode::BAD_REQUEST, "content must not be empty"));
     }
 
-    // Lock briefly: check busy, claim the session, snapshot the conversation.
-    let (system, history) = {
+    // Lock briefly: check busy, claim the session, snapshot the conversation
+    // and the model (a change while streaming only affects later replies).
+    let (model, system, history) = {
         let mut sessions = state.store.write().await;
         let session = sessions
             .get_mut(&id)
@@ -259,13 +268,15 @@ pub async fn post_message(
             ));
         }
         session.busy = true;
-        (session.system.clone(), session.messages.clone())
+        (
+            session.model.clone(),
+            session.system.clone(),
+            session.messages.clone(),
+        )
     };
 
     // Start the upstream call before saving anything, so a provider error is a
-    // real HTTP error and leaves the session untouched. Snapshot the model so a
-    // switch while streaming only affects later replies.
-    let model = state.model.read().await.clone();
+    // real HTTP error and leaves the session untouched.
     let request = match upstream::build_request(&model, system.as_deref(), &history, &content) {
         Ok(request) => request,
         Err(e) => {

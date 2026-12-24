@@ -26,6 +26,8 @@ pub struct Message {
 #[derive(Debug, Clone)]
 pub struct Session {
     pub id: String,
+    /// Model used for this session's replies; chosen when the session is created.
+    pub model: String,
     pub system: Option<String>,
     pub messages: Vec<Message>,
     pub created_at: u64,
