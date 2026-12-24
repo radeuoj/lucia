@@ -1,14 +1,23 @@
-export type Role = "user" | "assistant";
+export type Role = "user" | "assistant" | "tool";
+
+export interface ToolCall {
+  id: string;
+  name: string;
+  arguments: string;
+}
 
 export interface Message {
   role: Role;
   content: string;
+  tool_calls?: ToolCall[] | null;
+  tool_call_id?: string | null;
+  name?: string | null;
 }
 
 export interface Session {
   id: string;
   model: string;
-  system: string | null;
+  cwd: string;
   messages: Message[];
   created_at: number;
 }
@@ -18,4 +27,10 @@ export interface SessionSummary {
   title: string | null;
   message_count: number;
   created_at: number;
+}
+
+export interface FsListing {
+  path: string;
+  parent: string | null;
+  dirs: { name: string; path: string }[];
 }

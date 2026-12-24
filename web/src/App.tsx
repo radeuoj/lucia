@@ -1,11 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import * as api from "./api";
-import type { Message, SessionSummary } from "./types";
+import type { FsListing, Message, SessionSummary, ToolCall } from "./types";
 import { Markdown } from "./Markdown";
 
 function messageOf(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
+}
+
+type LiveStatus = "pending" | "running" | "done" | "error" | "denied";
+
+interface LiveTool {
+  id: string;
+  name: string;
+  arguments: string;
+  cwd: string;
+  status: LiveStatus;
+  output?: string;
+}
+
+interface LiveTurn {
+  text: string[];
+  tools: LiveTool[];
 }
 
 function PlusIcon() {
@@ -96,6 +112,31 @@ function ChevronIcon() {
   );
 }
 
+function FolderIcon() {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      width="14"
+      height="14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.2l1.3 1.5h5.5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" />
+    </svg>
+  );
+}
+
+function StopIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <rect x="3" y="3" width="10" height="10" rx="2" fill="currentColor" />
+    </svg>
+  );
+}
+
 function Dots() {
   return (
     <span className="dots" aria-hidden="true">
@@ -106,15 +147,84 @@ function Dots() {
   );
 }
 
+function displayPath(path: string, home: string | null): string {
+  if (!home) return path;
+  if (path === home) return "~";
+  if (path.startsWith(`${home}/`)) return `~${path.slice(home.length)}`;
+  return path;
+}
+
+function toolCommand(name: string, args: string): string {
+  if (name === "shell") {
+    try {
+      const parsed = JSON.parse(args) as { command?: unknown };
+      if (typeof parsed.command === "string") return parsed.command;
+    } catch {
+      // Fall through to the raw arguments.
+    }
+  }
+  const trimmed = args.trim();
+  return name === "shell" ? trimmed : `${name} ${trimmed}`.trim();
+}
+
+function savedToolStatus(output: string | undefined): LiveStatus {
+  if (output === undefined) return "done";
+  if (output.startsWith("The user denied this command.")) return "denied";
+  const exit = output.match(/\[exit code: (-?\d+)\]/);
+  if (exit) return exit[1] === "0" ? "done" : "error";
+  if (/cancelled|timed out|killed|failed|^Error:|^Unknown tool|^Approval timed out/i.test(output)) {
+    return "error";
+  }
+  return "done";
+}
+
+const STATUS_LABELS: Record<LiveStatus, string> = {
+  pending: "awaiting approval",
+  running: "running…",
+  done: "done",
+  error: "failed",
+  denied: "denied",
+};
+
+function ToolCard({
+  command,
+  status,
+  output,
+  cwd,
+  home,
+}: {
+  command: string;
+  status: LiveStatus;
+  output?: string;
+  cwd?: string;
+  home: string | null;
+}) {
+  return (
+    <div className={`tool-card ${status}`}>
+      <div className="tool-head">
+        <span className="tool-prompt">$</span>
+        <code className="tool-command">{command}</code>
+        <span className="tool-status">{STATUS_LABELS[status]}</span>
+      </div>
+      {cwd && (
+        <div className="tool-cwd" title={cwd}>
+          {displayPath(cwd, home)}
+        </div>
+      )}
+      {output !== undefined && output !== "" && <pre className="tool-output">{output}</pre>}
+    </div>
+  );
+}
+
 export default function App() {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
-  // In-flight replies keyed by session id. Each value holds the deltas received
-  // so far as separate chunks (so each newly arrived piece can fade in), and
-  // `[]` means we're waiting for the first token. A session with an entry here
-  // is still generating, whether or not it is the chat currently on screen.
-  const [streams, setStreams] = useState<Record<string, string[]>>({});
+  // In-flight turns keyed by session id. Text deltas are kept as separate
+  // chunks (so each newly arrived piece can fade in); tool calls track the
+  // live approval/execution state. A session with an entry here is still
+  // generating, whether or not it is the chat currently on screen.
+  const [turns, setTurns] = useState<Record<string, LiveTurn>>({});
   // True only while POST /sessions is in flight from the front page.
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -129,6 +239,14 @@ export default function App() {
   // Model stored on the currently viewed session.
   const [sessionModel, setSessionModel] = useState<string | null>(null);
   const [switchingModel, setSwitchingModel] = useState(false);
+  // Working folder: choosable on the landing page, locked once a session exists.
+  const [homeDir, setHomeDir] = useState<string | null>(null);
+  const [draftCwd, setDraftCwd] = useState<string | null>(null);
+  const [sessionCwd, setSessionCwd] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [picker, setPicker] = useState<FsListing | null>(null);
+  const [pickerLoading, setPickerLoading] = useState(false);
+  const [deciding, setDeciding] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
   // Whether to follow new output at the bottom. Turns off when the user
@@ -143,14 +261,29 @@ export default function App() {
   activeIdRef.current = activeId;
 
   const landing = activeId === null;
-  const activeStream = activeId !== null ? streams[activeId] : undefined;
-  const busy = creating || activeStream !== undefined;
+  const activeTurn = activeId !== null ? turns[activeId] : undefined;
+  const pendingTool = activeTurn?.tools.find((t) => t.status === "pending");
+  const busy = creating || activeTurn !== undefined;
   // What the picker shows: the draft on the landing page, otherwise the session's model.
   const selectedModel = landing ? draftModel : sessionModel;
   const modelOptions =
     selectedModel !== null && !models.includes(selectedModel)
       ? [...models, selectedModel].sort()
       : models;
+  const folderLabel = landing
+    ? draftCwd
+      ? displayPath(draftCwd, homeDir)
+      : "~"
+    : sessionCwd
+      ? displayPath(sessionCwd, homeDir)
+      : "…";
+
+  const savedToolResults = new Map<string, string>();
+  for (const m of messages) {
+    if (m.role === "tool" && m.tool_call_id) {
+      savedToolResults.set(m.tool_call_id, m.content);
+    }
+  }
 
   /** Change the viewed chat, keeping the ref in sync immediately. */
   function showSession(id: string | null) {
@@ -193,10 +326,29 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
+    // Default working folder: the server's home directory.
+    api
+      .listDirs()
+      .then((fs) => {
+        if (cancelled) return;
+        setHomeDir(fs.path);
+        setDraftCwd((cur) => cur ?? fs.path);
+        setPicker((cur) => cur ?? fs);
+      })
+      .catch((e) => {
+        if (!cancelled) setError(messageOf(e));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
     const el = messagesRef.current;
     if (!el || !stickRef.current) return;
     el.scrollTop = el.scrollHeight;
-  }, [messages, activeStream]);
+  }, [messages, activeTurn]);
 
   function onMessagesScroll() {
     const el = messagesRef.current;
@@ -228,17 +380,44 @@ export default function App() {
     }
   }
 
+  async function browse(path?: string) {
+    setPickerLoading(true);
+    try {
+      setPicker(await api.listDirs(path));
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setPickerLoading(false);
+    }
+  }
+
+  function openPicker() {
+    if (!landing) return;
+    setPickerOpen(true);
+    void browse(draftCwd ?? homeDir ?? undefined);
+  }
+
+  function chooseFolder() {
+    if (!picker) return;
+    setDraftCwd(picker.path);
+    setPickerOpen(false);
+  }
+
   /** Go to the front page. No session is created until the first message is sent. */
   function newChat() {
     selectSeqRef.current++;
     setError(null);
     setCopiedIndex(null);
     setConfirmingId(null);
+    setPickerOpen(false);
     showSession(null);
     setSessionModel(null);
+    setSessionCwd(null);
     setDraftModel(models[0] ?? null);
+    setDraftCwd(homeDir);
     setMessages([]);
     setInput("");
+    setDeciding(false);
   }
 
   async function selectSession(id: string) {
@@ -250,11 +429,14 @@ export default function App() {
     setError(null);
     setCopiedIndex(null);
     setConfirmingId(null);
+    setPickerOpen(false);
+    setDeciding(false);
     try {
       const session = await api.getSession(id);
       if (selectSeqRef.current !== seq) return;
       showSession(session.id);
       setSessionModel(session.model);
+      setSessionCwd(session.cwd);
       setMessages(session.messages);
     } catch (e) {
       if (selectSeqRef.current !== seq) return;
@@ -269,8 +451,8 @@ export default function App() {
     setConfirmingId(null);
     try {
       await api.deleteSession(id);
-      // Drop any live stream for it; late deltas for an unknown id are ignored.
-      setStreams((prev) => {
+      // Drop any live turn for it; late events for an unknown id are ignored.
+      setTurns((prev) => {
         if (prev[id] === undefined) return prev;
         const next = { ...prev };
         delete next[id];
@@ -280,10 +462,13 @@ export default function App() {
         selectSeqRef.current++;
         showSession(null);
         setSessionModel(null);
+        setSessionCwd(null);
         setDraftModel(models[0] ?? null);
+        setDraftCwd(homeDir);
         setMessages([]);
         setCopiedIndex(null);
         setInput("");
+        setDeciding(false);
       }
       await refreshSessions();
     } catch (e) {
@@ -301,15 +486,54 @@ export default function App() {
     }
   }
 
+  async function decideTool(callId: string, decision: "accept" | "deny") {
+    const id = activeId;
+    if (!id || deciding) return;
+    setDeciding(true);
+    const nextStatus: LiveStatus = decision === "accept" ? "running" : "denied";
+    setTurns((prev) => {
+      const cur = prev[id];
+      if (!cur) return prev;
+      const tools = cur.tools.map((t) => (t.id === callId ? { ...t, status: nextStatus } : t));
+      return { ...prev, [id]: { ...cur, tools } };
+    });
+    try {
+      await api.decideToolCall(id, callId, decision);
+    } catch (e) {
+      setError(messageOf(e));
+      setTurns((prev) => {
+        const cur = prev[id];
+        if (!cur) return prev;
+        const tools = cur.tools.map((t) =>
+          t.id === callId ? { ...t, status: "pending" as const } : t,
+        );
+        return { ...prev, [id]: { ...cur, tools } };
+      });
+    } finally {
+      setDeciding(false);
+    }
+  }
+
+  async function stopTurn() {
+    const id = activeId;
+    if (!id) return;
+    try {
+      await api.stopSession(id);
+    } catch (e) {
+      if (activeIdRef.current === id) setError(messageOf(e));
+    }
+  }
+
   async function send() {
     const content = input.trim();
     if (!content || creating) return;
     const viewing = activeId;
     // A chat can only handle one reply at a time (the server answers 409 too).
-    if (viewing !== null && streams[viewing] !== undefined) return;
-    // A new chat needs a model to be created with.
+    if (viewing !== null && turns[viewing] !== undefined) return;
+    // A new chat needs a model and a folder to be created with.
     const newChatModel = viewing === null ? draftModel : null;
-    if (viewing === null && newChatModel === null) return;
+    const newChatCwd = viewing === null ? draftCwd : null;
+    if (viewing === null && (newChatModel === null || newChatCwd === null)) return;
 
     setError(null);
     setCopiedIndex(null);
@@ -322,13 +546,14 @@ export default function App() {
       // On the front page, the first message creates the session.
       setCreating(true);
       try {
-        const session = await api.createSession(newChatModel as string);
+        const session = await api.createSession(newChatModel as string, newChatCwd as string);
         id = session.id;
-        setStreams((prev) => ({ ...prev, [id]: [] }));
+        setTurns((prev) => ({ ...prev, [id]: { text: [], tools: [] } }));
         // Only follow the new chat if the user is still on the front page.
         if (activeIdRef.current === null) {
           showSession(id);
           setSessionModel(session.model);
+          setSessionCwd(session.cwd);
           setMessages([{ role: "user", content }]);
         }
         void refreshSessions();
@@ -341,18 +566,43 @@ export default function App() {
       }
     } else {
       id = viewing;
-      setStreams((prev) => ({ ...prev, [id]: [] }));
+      setTurns((prev) => ({ ...prev, [id]: { text: [], tools: [] } }));
       setMessages((prev) => [...prev, { role: "user", content }]);
     }
 
     try {
       await api.sendMessage(id, content, {
         onDelta: (text) =>
-          setStreams((prev) => {
+          setTurns((prev) => {
             const cur = prev[id];
             if (!cur) return prev;
-            return { ...prev, [id]: [...cur, text] };
+            return { ...prev, [id]: { ...cur, text: [...cur.text, text] } };
           }),
+        onToolCall: (call) =>
+          setTurns((prev) => {
+            const cur = prev[id];
+            if (!cur) return prev;
+            return {
+              ...prev,
+              [id]: {
+                ...cur,
+                tools: [...cur.tools, { ...call, status: "pending" as const }],
+              },
+            };
+          }),
+        onToolResult: (result) =>
+          setTurns((prev) => {
+            const cur = prev[id];
+            if (!cur) return prev;
+            const tools = cur.tools.map((t) => {
+              if (t.id !== result.id) return t;
+              const status: LiveStatus =
+                t.status === "denied" ? "denied" : result.is_error ? "error" : "done";
+              return { ...t, output: result.output, status };
+            });
+            return { ...prev, [id]: { ...cur, tools } };
+          }),
+        onStopped: () => {},
         onDone: () => {},
         onError: (message) => {
           // Only surface errors for the chat the user is actually looking at.
@@ -369,17 +619,21 @@ export default function App() {
       if (activeIdRef.current === id) {
         try {
           const session = await api.getSession(id);
-          if (activeIdRef.current === id) setMessages(session.messages);
+          if (activeIdRef.current === id) {
+            setMessages(session.messages);
+            setSessionCwd(session.cwd);
+          }
         } catch {
           // Session was deleted or the server went away; keep what's on screen.
         }
       }
-      setStreams((prev) => {
+      setTurns((prev) => {
         if (prev[id] === undefined) return prev;
         const next = { ...prev };
         delete next[id];
         return next;
       });
+      setDeciding(false);
       await refreshSessions();
     }
   }
@@ -413,7 +667,7 @@ export default function App() {
 
         <ul className="session-list">
           {sessions.map((s) => {
-            const streaming = streams[s.id] !== undefined;
+            const streaming = turns[s.id] !== undefined;
             return (
               <li key={s.id} className={s.id === activeId ? "session active" : "session"}>
                 {confirmingId === s.id ? (
@@ -460,34 +714,84 @@ export default function App() {
       <main className={landing ? "chat landing" : "chat"}>
         <div className="messages" ref={messagesRef} onScroll={onMessagesScroll}>
           <div className="messages-inner">
-            {messages.map((m, i) => (
-              <div key={i} className={`message-row ${m.role}`}>
-                <div className={`bubble ${m.role}`}>
-                  {m.role === "assistant" ? <Markdown text={m.content} /> : m.content}
-                </div>
-                {m.role === "assistant" && (
-                  <button
-                    className="msg-action"
-                    onClick={() => void copyMessage(m.content, i)}
-                    aria-label="Copy reply"
-                    title="Copy"
-                  >
-                    {copiedIndex === i ? <CheckIcon /> : <CopyIcon />}
-                  </button>
-                )}
-              </div>
-            ))}
-
-            {activeStream !== undefined && (
-              <div className="message-row assistant">
-                <div className="bubble assistant streaming">
-                  {activeStream.length === 0 ? (
-                    <Dots />
-                  ) : (
-                    <Markdown text={activeStream.join("")} />
+            {messages.map((m, i) => {
+              if (m.role === "tool") return null;
+              if (m.role === "user") {
+                return (
+                  <div key={i} className="message-row user">
+                    <div className="bubble user">{m.content}</div>
+                  </div>
+                );
+              }
+              const calls: ToolCall[] = m.tool_calls ?? [];
+              return (
+                <div key={i} className="message-row assistant">
+                  {m.content !== "" && (
+                    <>
+                      <div className="bubble assistant">
+                        <Markdown text={m.content} />
+                      </div>
+                      <button
+                        className="msg-action"
+                        onClick={() => void copyMessage(m.content, i)}
+                        aria-label="Copy reply"
+                        title="Copy"
+                      >
+                        {copiedIndex === i ? <CheckIcon /> : <CopyIcon />}
+                      </button>
+                    </>
+                  )}
+                  {calls.length > 0 && (
+                    <div className="tool-group">
+                      {calls.map((call) => {
+                        const output = savedToolResults.get(call.id);
+                        return (
+                          <ToolCard
+                            key={call.id}
+                            command={toolCommand(call.name, call.arguments)}
+                            status={savedToolStatus(output)}
+                            output={output}
+                            cwd={sessionCwd ?? undefined}
+                            home={homeDir}
+                          />
+                        );
+                      })}
+                    </div>
                   )}
                 </div>
-              </div>
+              );
+            })}
+
+            {activeTurn !== undefined && (
+              <>
+                {activeTurn.tools.length > 0 && (
+                  <div className="message-row assistant">
+                    <div className="tool-group">
+                      {activeTurn.tools.map((t) => (
+                        <ToolCard
+                          key={t.id}
+                          command={toolCommand(t.name, t.arguments)}
+                          status={t.status}
+                          output={t.output}
+                          cwd={t.cwd}
+                          home={homeDir}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {(activeTurn.text.length > 0 || !pendingTool) && (
+                  <div className="message-row assistant">
+                    <div className="bubble assistant streaming">
+                      {activeTurn.text.length === 0 ? (
+                        <Dots />
+                      ) : (
+                        <Markdown text={activeTurn.text.join("")} />
+                      )}
+                    </div>
+                  </div>
+                )}
+              </>
             )}
 
             <div ref={bottomRef} />
@@ -502,77 +806,227 @@ export default function App() {
             </div>
           )}
 
-          <form
-            className="composer"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void send();
-            }}
-          >
-            <div className="composer-main">
-              {landing && <div className="landing-wordmark">lucia</div>}
-              <div className="composer-box">
-                <textarea
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={onComposerKeyDown}
-                  placeholder="Write a message…"
-                  rows={1}
-                  aria-label="Message"
-                />
-                <button
-                  type="submit"
-                  className="send"
-                  aria-label="Send"
-                  disabled={busy || input.trim() === "" || (landing && draftModel === null)}
-                >
-                  {busy ? (
-                    <Dots />
-                  ) : (
-                    <svg
-                      viewBox="0 0 16 16"
-                      width="16"
-                      height="16"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.8"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
+          {pendingTool ? (
+            <div className="approval-bar" role="group" aria-label="Shell command approval">
+              <div className="approval-meta">
+                <span className="approval-title">Run this command?</span>
+                <span className="approval-cwd" title={pendingTool.cwd}>
+                  {displayPath(pendingTool.cwd, homeDir)}
+                </span>
+              </div>
+              <div className="approval-row">
+                <div className="approval-command-box">
+                  <span className="approval-prompt">$</span>
+                  <code className="approval-command">
+                    {toolCommand(pendingTool.name, pendingTool.arguments)}
+                  </code>
+                </div>
+                <div className="approval-actions">
+                  <button
+                    type="button"
+                    className="approval-deny"
+                    onClick={() => void decideTool(pendingTool.id, "deny")}
+                    disabled={deciding}
+                  >
+                    Deny
+                  </button>
+                  <button
+                    type="button"
+                    className="approval-accept"
+                    onClick={() => void decideTool(pendingTool.id, "accept")}
+                    disabled={deciding}
+                  >
+                    Accept
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <form
+              className="composer"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void send();
+              }}
+            >
+              <div className="composer-main">
+                {landing && <div className="landing-wordmark">lucia</div>}
+                <div className="composer-box">
+                  <textarea
+                    value={input}
+                    onChange={(e) => setInput(e.target.value)}
+                    onKeyDown={onComposerKeyDown}
+                    placeholder="Write a message…"
+                    rows={1}
+                    aria-label="Message"
+                  />
+                  {activeTurn !== undefined ? (
+                    <button
+                      type="button"
+                      className="send stop"
+                      aria-label="Stop"
+                      title="Stop"
+                      onClick={() => void stopTurn()}
                     >
-                      <path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" />
-                    </svg>
-                  )}
-                </button>
-              </div>
-            </div>
-
-            <div className="composer-footer">
-              <div className="model-picker">
-                <select
-                  className="model-select"
-                  value={selectedModel ?? ""}
-                  onChange={(e) => void changeModel(e.target.value)}
-                  disabled={selectedModel === null || switchingModel}
-                  aria-label="Model"
-                  title="Model"
-                >
-                  {selectedModel === null ? (
-                    <option value="">{modelsLoaded ? "No models available" : "Loading models…"}</option>
+                      <StopIcon />
+                    </button>
                   ) : (
-                    modelOptions.map((m) => (
-                      <option key={m} value={m}>
-                        {m}
-                      </option>
-                    ))
+                    <button
+                      type="submit"
+                      className="send"
+                      aria-label="Send"
+                      disabled={
+                        busy ||
+                        input.trim() === "" ||
+                        (landing && (draftModel === null || draftCwd === null))
+                      }
+                    >
+                      {creating ? (
+                        <Dots />
+                      ) : (
+                        <svg
+                          viewBox="0 0 16 16"
+                          width="16"
+                          height="16"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.8"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" />
+                        </svg>
+                      )}
+                    </button>
                   )}
-                </select>
-                <ChevronIcon />
+                </div>
               </div>
-            </div>
-          </form>
+
+              <div className="composer-footer">
+                <div className="folder-picker">
+                  {landing ? (
+                    <button
+                      type="button"
+                      className="folder-button"
+                      onClick={openPicker}
+                      title={draftCwd ?? undefined}
+                    >
+                      <FolderIcon />
+                      <span>{folderLabel}</span>
+                    </button>
+                  ) : (
+                    <span className="folder-current" title={sessionCwd ?? undefined}>
+                      <FolderIcon />
+                      <span>{folderLabel}</span>
+                    </span>
+                  )}
+                </div>
+                <div className="model-picker">
+                  <select
+                    className="model-select"
+                    value={selectedModel ?? ""}
+                    onChange={(e) => void changeModel(e.target.value)}
+                    disabled={selectedModel === null || switchingModel}
+                    aria-label="Model"
+                    title="Model"
+                  >
+                    {selectedModel === null ? (
+                      <option value="">
+                        {modelsLoaded ? "No models available" : "Loading models…"}
+                      </option>
+                    ) : (
+                      modelOptions.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                  <ChevronIcon />
+                </div>
+              </div>
+            </form>
+          )}
         </div>
       </main>
+
+      {pickerOpen && (
+        <div className="modal-backdrop" onMouseDown={() => setPickerOpen(false)}>
+          <div
+            className="folder-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Choose working folder"
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            <div className="folder-modal-head">
+              <h2>Working folder</h2>
+              <button
+                type="button"
+                className="modal-close"
+                aria-label="Close"
+                onClick={() => setPickerOpen(false)}
+              >
+                <CloseIcon />
+              </button>
+            </div>
+            <div className="folder-nav">
+              <button
+                type="button"
+                className="folder-up"
+                onClick={() => picker?.parent && void browse(picker.parent)}
+                disabled={!picker?.parent || pickerLoading}
+              >
+                Up
+              </button>
+              <code className="folder-path" title={picker?.path}>
+                {picker ? displayPath(picker.path, homeDir) : "…"}
+              </code>
+            </div>
+            <ul className="folder-list">
+              {pickerLoading && !picker ? (
+                <li className="folder-empty">Loading…</li>
+              ) : picker && picker.dirs.length > 0 ? (
+                picker.dirs.map((d) => (
+                  <li key={d.path}>
+                    <button
+                      type="button"
+                      className="folder-row"
+                      onClick={() => void browse(d.path)}
+                      title={d.path}
+                    >
+                      <FolderIcon />
+                      <span>{d.name}</span>
+                    </button>
+                  </li>
+                ))
+              ) : (
+                <li className="folder-empty">
+                  {pickerLoading ? "Loading…" : "No subfolders"}
+                </li>
+              )}
+            </ul>
+            <div className="folder-modal-foot">
+              <button
+                type="button"
+                className="modal-cancel"
+                onClick={() => setPickerOpen(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="modal-select"
+                onClick={chooseFolder}
+                disabled={!picker || pickerLoading}
+              >
+                Select this folder
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -26,6 +26,8 @@ async fn main() -> Result<()> {
     let state = AppState {
         store: Default::default(),
         client: Arc::new(Client::with_config(config)),
+        tools: Arc::new(lucia::tools::Tools::default()),
+        pending: Default::default(),
     };
 
     // Serve the built web UI (web/dist) alongside the API when it exists.

@@ -1,4 +1,4 @@
-import type { Message, Session, SessionSummary } from "./types";
+import type { FsListing, Message, Session, SessionSummary } from "./types";
 
 async function errorFrom(res: Response): Promise<Error> {
   let message = `HTTP ${res.status}`;
@@ -24,11 +24,11 @@ export function listSessions(): Promise<SessionSummary[]> {
   return request<SessionSummary[]>("/sessions");
 }
 
-export function createSession(model: string, system?: string): Promise<Session> {
+export function createSession(model: string, cwd: string): Promise<Session> {
   return request<Session>("/sessions", {
     method: "POST",
     headers: jsonHeaders,
-    body: JSON.stringify(system ? { model, system } : { model }),
+    body: JSON.stringify({ model, cwd }),
   });
 }
 
@@ -38,6 +38,30 @@ export function getSession(id: string): Promise<Session> {
 
 export function deleteSession(id: string): Promise<void> {
   return request<void>(`/sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+export function stopSession(id: string): Promise<void> {
+  return request<void>(`/sessions/${encodeURIComponent(id)}/stop`, { method: "POST" });
+}
+
+export function decideToolCall(
+  sessionId: string,
+  callId: string,
+  decision: "accept" | "deny",
+): Promise<void> {
+  return request<void>(
+    `/sessions/${encodeURIComponent(sessionId)}/tool-calls/${encodeURIComponent(callId)}`,
+    {
+      method: "POST",
+      headers: jsonHeaders,
+      body: JSON.stringify({ decision }),
+    },
+  );
+}
+
+export function listDirs(path?: string): Promise<FsListing> {
+  const query = path ? `?path=${encodeURIComponent(path)}` : "";
+  return request<FsListing>(`/fs${query}`);
 }
 
 export interface ModelsInfo {
@@ -56,8 +80,24 @@ export function selectSessionModel(id: string, model: string): Promise<Session> 
   });
 }
 
+export interface ToolCallEvent {
+  id: string;
+  name: string;
+  arguments: string;
+  cwd: string;
+}
+
+export interface ToolResultEvent {
+  id: string;
+  output: string;
+  is_error: boolean;
+}
+
 export interface StreamHandlers {
   onDelta: (text: string) => void;
+  onToolCall: (call: ToolCallEvent) => void;
+  onToolResult: (result: ToolResultEvent) => void;
+  onStopped: () => void;
   onDone: (message: Message) => void;
   onError: (message: string) => void;
 }
@@ -101,6 +141,12 @@ export async function sendMessage(
 
     if (event === "delta") {
       handlers.onDelta((payload as { text: string }).text);
+    } else if (event === "tool_call") {
+      handlers.onToolCall(payload as ToolCallEvent);
+    } else if (event === "tool_result") {
+      handlers.onToolResult(payload as ToolResultEvent);
+    } else if (event === "stopped") {
+      handlers.onStopped();
     } else if (event === "done") {
       handlers.onDone((payload as { message: Message }).message);
     } else if (event === "error") {

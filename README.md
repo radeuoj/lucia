@@ -6,7 +6,7 @@ A small, personal AI chat harness: a headless **Rust** API that streams replies 
 - **Frontend**: React 19 + Vite + TypeScript. Markdown-rendered assistant replies (`react-markdown` + GFM + LaTeX math via KaTeX, raw HTML escaped), neutral palette, minimal UI.
 - **State**: in-memory sessions only. No database, no accounts, no telemetry.
 
-> Status: early prototype. Chat only — no tools, no persistence, no auth. Don't expose it to untrusted networks.
+> Status: early prototype. Chat plus a user-approved `shell` tool. Don't expose it to untrusted networks.
 
 ---
 
@@ -18,6 +18,9 @@ A small, personal AI chat harness: a headless **Rust** API that streams replies 
 - **Concurrent generation**: each chat generates independently — you can switch chats, start a new one, or delete a chat while another reply is still streaming.
 - Delete a chat from the sidebar with an inline confirmation step.
 - Single-line composer that grows downward, Enter to send, Shift+Enter for a newline.
+- **Shell tool**: the model can request a shell command, which runs with `sh -c` in the session's working folder only after you click **Accept** in the composer's approval bar (or **Deny** to reject it). Tool calls and their output appear as terminal cards in the transcript.
+- **Working folder picker**: choose the session's working folder from the composer before the first message (defaults to `~`); it locks once the session exists. Shell commands run there.
+- **Stop button**: while a reply is generating, the send button becomes a stop button that cancels the turn and kills any running shell process group.
 
 ## Requirements
 
@@ -80,12 +83,15 @@ No `/v1` prefix. All endpoints are JSON unless noted; errors look like `{"error"
 | --- | --- | --- |
 | `GET` | `/health` | Returns plain text `ok`. |
 | `GET` | `/models` | Models available from the provider, sorted alphabetically: `{"models": ["..."]}`. Empty if the provider can't be listed. |
-| `POST` | `/sessions` | Create a session. Body: `{"model": "..."}`, plus optional `"system": "..."` for a system prompt. `model` is required (`400` if missing/empty). Returns `201` with the session. |
+| `GET` | `/fs` | List subdirectories for the folder picker. Optional `?path=...` (defaults to `~`, supports `~/...`). Returns `{"path", "parent", "dirs": [{"name", "path"}]}`. `400` if missing/unreadable. |
+| `POST` | `/sessions` | Create a session. Body: `{"model": "..."}` and optional `"cwd": "..."` (defaults to `~`). `model` is required (`400` if missing/empty or `cwd` is not a directory). Returns `201` with the session. |
 | `GET` | `/sessions` | List chats, **newest first**. Summaries: `id`, `title`, `message_count`, `created_at`. |
-| `GET` | `/sessions/{id}` | Get a session with its model and full message history. `404` if unknown. |
+| `GET` | `/sessions/{id}` | Get a session with its model, working folder, and full message history. `404` if unknown. |
 | `POST` | `/sessions/{id}` | Send a user message (`{"content": "..."}`) and stream the reply as SSE, using the session's model. |
 | `PUT` | `/sessions/{id}/model` | Change the model used for this session's subsequent replies. Body: `{"model": "..."}`; returns the updated session. `400` if empty, `404` if unknown. |
-| `DELETE` | `/sessions/{id}` | Delete a session. `204` on success, `404` if unknown. |
+| `POST` | `/sessions/{id}/stop` | Cancel the session's active turn (kills any running shell command group). `204` on success, `404` if unknown. |
+| `POST` | `/sessions/{id}/tool-calls/{call_id}` | Answer a pending shell approval with `{"decision": "accept" \| "deny"}`. `204` on success, `404` if there is no such pending call. |
+| `DELETE` | `/sessions/{id}` | Delete a session (cancels any active turn first). `204` on success, `404` if unknown. |
 
 Session objects look like:
 
@@ -93,7 +99,7 @@ Session objects look like:
 {
   "id": "s1",
   "model": "gemma4:latest",
-  "system": null,
+  "cwd": "/home/you/project",
   "messages": [
     { "role": "user", "content": "Hello" },
     { "role": "assistant", "content": "Hi! How can I help?" }
@@ -102,11 +108,13 @@ Session objects look like:
 }
 ```
 
+Messages from a tool-using turn also carry `tool_calls` (on assistant messages) and `tool_call_id`/`name` (on `role: "tool"` messages); these fields are omitted when unused.
+
 `title` in the list view is the first user message with whitespace collapsed, truncated to 40 characters plus `…`; it is `null` until a user message exists. `created_at` is Unix time in seconds.
 
 ### Streaming a reply
 
-`POST /sessions/{id}` responds with `Content-Type: text/event-stream`. Three named events can be emitted, each with a single `data:` JSON line:
+`POST /sessions/{id}` responds with `Content-Type: text/event-stream`. Named events are emitted, each with a single `data:` JSON line:
 
 ```
 event: delta
@@ -122,10 +130,15 @@ data: {"message":{"role":"assistant","content":"Hello"}}
 | Event | Payload | Meaning |
 | --- | --- | --- |
 | `delta` | `{"text": "..."}` | Next chunk of assistant text. |
-| `done` | `{"message": {"role": "assistant", "content": "..."}}` | Reply finished and saved. |
-| `error` | `{"message": "..."}` | The upstream stream failed mid-reply. |
+| `tool_call` | `{"id", "name", "arguments", "cwd"}` | The model wants to run a tool (currently only `shell`) and the server is waiting for approval. |
+| `tool_result` | `{"id", "output", "is_error"}` | The tool call was accepted and finished, or was denied/cancelled/failed. |
+| `done` | `{"message": {"role": "assistant", "content": "..."}}` | The final assistant reply finished and was saved. |
+| `stopped` | `{}` | The user stopped the turn; the stream ends without `done`. |
+| `error` | `{"message": "..."}` | The upstream stream failed mid-turn. |
 
-If an error occurs after some text was received, **the partial reply is saved** and the stream ends with an `error` event. If nothing was received, no assistant message is saved. If the client disconnects mid-stream, the server finishes generating and saves the complete reply anyway.
+**Shell approval flow:** when the model calls `shell`, the server saves the assistant message with `tool_calls`, emits `tool_call`, and blocks on `POST /sessions/{id}/tool-calls/{call_id}`. `accept` runs the command with `sh -c` in the session's `cwd`; `deny` records "The user denied this command." Both outcomes are saved as a `role: "tool"` message and emitted as `tool_result`, then the model gets another turn with the updated history. The loop runs at most 10 tool rounds per user message. A pending approval waits up to 10 minutes; cancelling, deleting the session, or disconnecting the SSE client while waiting records a cancelled tool result and ends the turn. Shell commands time out after 120 seconds, kill their whole process group, and keep the last 64 KB of combined stdout/stderr.
+
+If an error occurs after some text was received, **the partial reply is saved** and the stream ends with an `error` event. If nothing was received, no assistant message is saved. If the client disconnects while the model is generating text, the server finishes generating and saves the complete reply anyway (disconnecting while a command needs approval cancels that turn instead).
 
 Other responses from this endpoint:
 
@@ -137,15 +150,23 @@ Other responses from this endpoint:
 #### Example
 
 ```sh
-# create a session (a model is required)
+# create a session (a model is required; cwd defaults to ~)
 curl -s -X POST http://localhost:3000/sessions \
   -H 'content-type: application/json' \
-  -d '{"model":"gemma4:latest"}'
+  -d '{"model":"gemma4:latest","cwd":"/home/you/project"}'
 
 # stream a reply (use -N to disable curl's buffering)
 curl -N -X POST http://localhost:3000/sessions/s1 \
   -H 'content-type: application/json' \
-  -d '{"content":"Write a haiku about Rust"}'
+  -d '{"content":"List the files in this project"}'
+
+# approve the pending shell command shown in the tool_call event
+curl -s -X POST http://localhost:3000/sessions/s1/tool-calls/call_1 \
+  -H 'content-type: application/json' \
+  -d '{"decision":"accept"}'
+
+# stop a running turn
+curl -s -X POST http://localhost:3000/sessions/s1/stop
 
 # switch this chat's model
 curl -s -X PUT http://localhost:3000/sessions/s1/model \
@@ -166,10 +187,13 @@ curl -s -X DELETE http://localhost:3000/sessions/s1
 ├── Cargo.toml
 ├── src/
 │   ├── main.rs       # env config, startup, static file serving
-│   ├── lib.rs        # AppState and router
-│   ├── api.rs        # handlers, DTOs, SSE event types, validation
-│   ├── session.rs    # Session/Message types, in-memory store, IDs
-│   └── upstream.rs   # provider request + streaming task & finalization
+│   ├── lib.rs        # AppState, pending approvals, router
+│   ├── api.rs        # handlers, DTOs, SSE event types, validation, folder listing
+│   ├── session.rs    # Session/Message/ToolCall types, in-memory store, IDs
+│   ├── upstream.rs   # provider request, streaming + tool loop, approval waits
+│   └── tools/
+│       ├── mod.rs    # Tool trait, registry, cancellation helpers
+│       └── shell.rs  # shell tool: process-group execution, timeout, output cap
 └── web/
     ├── index.html
     ├── vite.config.ts
@@ -183,11 +207,12 @@ curl -s -X DELETE http://localhost:3000/sessions/s1
 
 ### How a request flows
 
-1. The client creates a session (`POST /sessions`) or reuses the selected one.
+1. The client creates a session (`POST /sessions`, with model and working folder) or reuses the selected one.
 2. `POST /sessions/{id}` validates the session and marks it busy. The upstream streaming call is opened **before** anything is saved, so provider failures surface as `502` without touching history.
-3. The user message is appended, and a background task owns the upstream stream. It forwards `delta` events over an `mpsc` channel to the SSE response and keeps generating even if the browser disconnects.
-4. When the upstream finishes, the task appends the assistant message, saves partial text on mid-stream errors, clears the busy flag, and sends `done` (or `error`).
-5. The client renders deltas per session id as they arrive, then re-fetches the session after completion so the screen matches exactly what the server saved.
+3. The user message is appended, and a background task owns the upstream stream. It forwards `delta` events over an `mpsc` channel to the SSE response and, unless a command is awaiting approval, keeps generating even if the browser disconnects.
+4. When the model requests tool calls, the task saves the assistant message, emits `tool_call`, waits for accept/deny, runs the tool if accepted, saves the tool result, emits `tool_result`, and opens another upstream call with the extended history. This repeats up to 10 rounds.
+5. When the model responds without tool calls (or the turn is stopped/fails), the task saves whatever applies, clears the busy flag, and sends `done` (or `stopped` / `error`).
+6. The client renders deltas and live tool cards per session id as they arrive, then re-fetches the session after completion so the screen matches exactly what the server saved.
 
 ## Frontend behavior notes
 
@@ -195,10 +220,13 @@ curl -s -X DELETE http://localhost:3000/sessions/s1
 - Sidebar rows show a pulsing dot while that chat is generating. You can browse, send to other chats, or delete a streaming chat — deleting the chat you're viewing while it streams returns you to the landing page and its late deltas are ignored.
 - The delete button (`×`) appears on hover (always visible on touch devices) and swaps the row for **"Delete chat? [Delete] [Cancel]"**.
 - Assistant replies are rendered as GitHub-flavored markdown with LaTeX math (`$...$` inline, `$$...$$` display, rendered by KaTeX) both live while streaming and once saved; user messages stay plain text with preserved line breaks. Raw HTML in replies is escaped, not rendered. Copy button under each assistant message copies the raw markdown.
-- Reloading the page mid-reply doesn't re-attach to the live stream — the reply is still saved on the server and shows up once you reopen the chat after it finishes.
+- The **folder picker** next to the model picker opens a modal that browses directories via `GET /fs`. It is editable only on the landing page (defaults to `~`, resets for each new chat) and shown read-only once the session exists; the server also never accepts a folder change for an existing session.
+- When a shell command needs approval, the composer is replaced by a bar showing the command and its working folder with **Deny** and **Accept** buttons. Accepting runs it (the composer returns with a stop button while it runs); denying tells the model the command was denied. Saved and live tool calls render as terminal cards with the command, status, and output.
+- While a turn is active for the viewed chat, the send button becomes a **stop** button that calls `POST /sessions/{id}/stop`. Stop kills any running shell process group and ends the turn with a `stopped` event.
+- Reloading the page mid-reply doesn't re-attach to the live stream — the reply is still saved on the server and shows up once you reopen the chat after it finishes. A pending approval belongs to the live stream; reloading cancels that turn.
 
 ## Limitations / roadmap ideas
 
 - Sessions are in memory and vanish on restart; JSONL persistence is planned.
-- No tools/function calling, no syntax highlighting, no file attachments, no regeneration/edit, no search across chats.
+- Only the `shell` tool exists. Shell commands run as your user with no sandbox — approval is the safeguard, so read commands before accepting. No syntax highlighting, file attachments, regeneration/edit, or search across chats.
 - No authentication or rate limiting; intended for local personal use.
