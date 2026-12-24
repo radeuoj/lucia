@@ -3,7 +3,7 @@
 A small, personal AI chat harness: a headless **Rust** API that streams replies from any OpenAI-compatible chat provider, plus a clean **React** web client served by the same process.
 
 - **Backend**: [axum](https://github.com/tokio-rs/axum) HTTP server, [async-openai](https://github.com/64bit/async-openai) for the upstream provider, streaming over Server-Sent Events (SSE).
-- **Frontend**: React 19 + Vite + TypeScript. Plain text (no markdown rendering), neutral palette, minimal UI.
+- **Frontend**: React 19 + Vite + TypeScript. Markdown-rendered assistant replies (`react-markdown` + GFM + LaTeX math via KaTeX, raw HTML escaped), neutral palette, minimal UI.
 - **State**: in-memory sessions only. No database, no accounts, no telemetry.
 
 > Status: early prototype. Chat only — no tools, no persistence, no auth. Don't expose it to untrusted networks.
@@ -12,7 +12,7 @@ A small, personal AI chat harness: a headless **Rust** API that streams replies 
 
 ## Features
 
-- Streaming chat with token-by-token replies, each chunk fading in as it arrives.
+- Streaming chat with token-by-token replies rendered live as GitHub-flavored markdown (headings, lists, code blocks, tables, links; raw HTML is escaped) with LaTeX math (`$...$` inline, `$$...$$` display) via KaTeX.
 - Per-chat model picker under the composer: each chat remembers its own model, new chats start with the first model the provider lists, and changing it applies to that chat's subsequent replies.
 - Multiple chats with per-session history, titles derived from the first message, and copy-to-clipboard for replies.
 - **Concurrent generation**: each chat generates independently — you can switch chats, start a new one, or delete a chat while another reply is still streaming.
@@ -194,11 +194,11 @@ curl -s -X DELETE http://localhost:3000/sessions/s1
 - **New chat** goes to the landing page (large "lucia" wordmark above the centered composer); a session is only created when you send the first message.
 - Sidebar rows show a pulsing dot while that chat is generating. You can browse, send to other chats, or delete a streaming chat — deleting the chat you're viewing while it streams returns you to the landing page and its late deltas are ignored.
 - The delete button (`×`) appears on hover (always visible on touch devices) and swaps the row for **"Delete chat? [Delete] [Cancel]"**.
-- Replies are rendered as plain text with preserved line breaks; no markdown is parsed. Copy button under each assistant message copies the raw text.
+- Assistant replies are rendered as GitHub-flavored markdown with LaTeX math (`$...$` inline, `$$...$$` display, rendered by KaTeX) both live while streaming and once saved; user messages stay plain text with preserved line breaks. Raw HTML in replies is escaped, not rendered. Copy button under each assistant message copies the raw markdown.
 - Reloading the page mid-reply doesn't re-attach to the live stream — the reply is still saved on the server and shows up once you reopen the chat after it finishes.
 
 ## Limitations / roadmap ideas
 
 - Sessions are in memory and vanish on restart; JSONL persistence is planned.
-- No tools/function calling, no markdown, no file attachments, no regeneration/edit, no search across chats.
+- No tools/function calling, no syntax highlighting, no file attachments, no regeneration/edit, no search across chats.
 - No authentication or rate limiting; intended for local personal use.

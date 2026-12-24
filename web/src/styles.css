@@ -397,7 +397,6 @@ button:disabled {
 }
 
 .bubble {
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.7;
   font-size: 16px;
@@ -410,6 +409,7 @@ button:disabled {
   border-radius: 18px;
   border-bottom-right-radius: 6px;
   line-height: 1.55;
+  white-space: pre-wrap;
 }
 
 .bubble.assistant {
@@ -428,18 +428,151 @@ button:disabled {
   background: var(--muted);
 }
 
-/* each streamed delta fades in as it arrives */
-.chunk {
-  animation: fade-in 0.28s ease both;
+/* ---------- markdown in assistant replies ---------- */
+
+.bubble.assistant > :first-child {
+  margin-top: 0;
 }
 
-@keyframes fade-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
+.bubble.assistant > :last-child {
+  margin-bottom: 0;
+}
+
+.bubble.assistant p,
+.bubble.assistant ul,
+.bubble.assistant ol,
+.bubble.assistant pre,
+.bubble.assistant blockquote,
+.bubble.assistant table {
+  margin: 0 0 0.9em;
+}
+
+.bubble.assistant h1,
+.bubble.assistant h2,
+.bubble.assistant h3,
+.bubble.assistant h4,
+.bubble.assistant h5,
+.bubble.assistant h6 {
+  margin: 1.2em 0 0.5em;
+  line-height: 1.35;
+  font-weight: 650;
+}
+
+.bubble.assistant h1 {
+  font-size: 1.4em;
+}
+
+.bubble.assistant h2 {
+  font-size: 1.22em;
+}
+
+.bubble.assistant h3 {
+  font-size: 1.08em;
+}
+
+.bubble.assistant h4,
+.bubble.assistant h5,
+.bubble.assistant h6 {
+  font-size: 1em;
+}
+
+.bubble.assistant ul,
+.bubble.assistant ol {
+  padding-left: 1.5em;
+}
+
+.bubble.assistant li {
+  margin: 0.25em 0;
+}
+
+.bubble.assistant li > p {
+  margin: 0.35em 0;
+}
+
+.bubble.assistant a {
+  color: #1d4ed8;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.bubble.assistant code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.88em;
+  background: var(--sidebar);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 0.1em 0.35em;
+}
+
+.bubble.assistant pre {
+  background: var(--sidebar);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  line-height: 1.55;
+}
+
+.bubble.assistant pre code {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  font-size: 0.86em;
+  white-space: pre;
+}
+
+.bubble.assistant blockquote {
+  padding-left: 14px;
+  border-left: 3px solid var(--border);
+  color: var(--muted);
+}
+
+.bubble.assistant hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 1.2em 0;
+}
+
+.bubble.assistant table {
+  border-collapse: collapse;
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  font-size: 0.94em;
+}
+
+.bubble.assistant th,
+.bubble.assistant td {
+  border: 1px solid var(--border);
+  padding: 6px 10px;
+  text-align: left;
+}
+
+.bubble.assistant th {
+  background: var(--sidebar);
+  font-weight: 600;
+}
+
+.bubble.assistant img {
+  max-width: 100%;
+  border-radius: 8px;
+}
+
+.bubble.assistant input[type="checkbox"] {
+  margin-right: 0.4em;
+}
+
+.bubble.assistant .katex {
+  font-size: 1.05em;
+  overflow-wrap: normal;
+}
+
+.bubble.assistant .katex-display {
+  margin: 0.9em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 0;
 }
 
 .msg-action {

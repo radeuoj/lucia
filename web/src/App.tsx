@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import * as api from "./api";
 import type { Message, SessionSummary } from "./types";
+import { Markdown } from "./Markdown";
 
 function messageOf(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -129,6 +130,11 @@ export default function App() {
   const [sessionModel, setSessionModel] = useState<string | null>(null);
   const [switchingModel, setSwitchingModel] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const messagesRef = useRef<HTMLDivElement>(null);
+  // Whether to follow new output at the bottom. Turns off when the user
+  // scrolls up (so streaming doesn't yank them back down) and back on when
+  // they return to the bottom or switch/send.
+  const stickRef = useRef(true);
   // Latest viewed chat id, for async callbacks that finish after the user may
   // have navigated elsewhere.
   const activeIdRef = useRef<string | null>(null);
@@ -149,6 +155,7 @@ export default function App() {
   /** Change the viewed chat, keeping the ref in sync immediately. */
   function showSession(id: string | null) {
     activeIdRef.current = id;
+    stickRef.current = true;
     setActiveId(id);
   }
 
@@ -186,8 +193,16 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "auto" });
+    const el = messagesRef.current;
+    if (!el || !stickRef.current) return;
+    el.scrollTop = el.scrollHeight;
   }, [messages, activeStream]);
+
+  function onMessagesScroll() {
+    const el = messagesRef.current;
+    if (!el) return;
+    stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+  }
 
   async function changeModel(next: string) {
     if (next === selectedModel || switchingModel) return;
@@ -300,6 +315,7 @@ export default function App() {
     setCopiedIndex(null);
     setConfirmingId(null);
     setInput("");
+    stickRef.current = true;
 
     let id: string;
     if (viewing === null) {
@@ -442,11 +458,13 @@ export default function App() {
       </aside>
 
       <main className={landing ? "chat landing" : "chat"}>
-        <div className="messages">
+        <div className="messages" ref={messagesRef} onScroll={onMessagesScroll}>
           <div className="messages-inner">
             {messages.map((m, i) => (
               <div key={i} className={`message-row ${m.role}`}>
-                <div className={`bubble ${m.role}`}>{m.content}</div>
+                <div className={`bubble ${m.role}`}>
+                  {m.role === "assistant" ? <Markdown text={m.content} /> : m.content}
+                </div>
                 {m.role === "assistant" && (
                   <button
                     className="msg-action"
@@ -466,11 +484,7 @@ export default function App() {
                   {activeStream.length === 0 ? (
                     <Dots />
                   ) : (
-                    activeStream.map((chunk, i) => (
-                      <span key={i} className="chunk">
-                        {chunk}
-                      </span>
-                    ))
+                    <Markdown text={activeStream.join("")} />
                   )}
                 </div>
               </div>
