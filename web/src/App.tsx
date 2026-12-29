@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import * as api from "./api";
-import type { FsListing, Message, SessionSummary, ToolCall } from "./types";
+import type { FsListing, Message, SessionSummary } from "./types";
 import { Markdown } from "./Markdown";
 
 function messageOf(e: unknown): string {
@@ -19,9 +19,40 @@ interface LiveTool {
   output?: string;
 }
 
+type LivePart =
+  | { kind: "text"; text: string }
+  | { kind: "reasoning"; text: string }
+  | { kind: "tool"; id: string };
+
 interface LiveTurn {
-  text: string[];
+  parts: LivePart[];
   tools: LiveTool[];
+  thinking: boolean;
+  streamingText: boolean;
+}
+
+type ChatRow =
+  | { kind: "user"; key: string; content: string }
+  | { kind: "reasoning"; key: string; text: string; active: boolean }
+  | { kind: "text"; key: string; text: string; streaming: boolean }
+  | {
+      kind: "tool";
+      key: string;
+      name: string;
+      command: string;
+      status: LiveStatus;
+      output?: string;
+    };
+
+function appendPart(parts: LivePart[], part: LivePart): LivePart[] {
+  const last = parts[parts.length - 1];
+  if (part.kind === "text" && last?.kind === "text") {
+    return [...parts.slice(0, -1), { kind: "text", text: last.text + part.text }];
+  }
+  if (part.kind === "reasoning" && last?.kind === "reasoning") {
+    return [...parts.slice(0, -1), { kind: "reasoning", text: last.text + part.text }];
+  }
+  return [...parts, part];
 }
 
 function PlusIcon() {
@@ -54,42 +85,6 @@ function CloseIcon() {
       aria-hidden="true"
     >
       <path d="M4 4l8 8M12 4l-8 8" />
-    </svg>
-  );
-}
-
-function CopyIcon() {
-  return (
-    <svg
-      viewBox="0 0 16 16"
-      width="15"
-      height="15"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.4"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <rect x="5.5" y="5.5" width="8" height="8" rx="1.8" />
-      <path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5" />
-    </svg>
-  );
-}
-
-function CheckIcon() {
-  return (
-    <svg
-      viewBox="0 0 16 16"
-      width="15"
-      height="15"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M3 8.5 6.5 12 13 4.5" />
     </svg>
   );
 }
@@ -147,6 +142,28 @@ function Dots() {
   );
 }
 
+const AT_BOTTOM_PX = 24;
+
+function updateStick(
+  el: HTMLElement,
+  stickRef: React.RefObject<boolean>,
+  lastTopRef: React.RefObject<number>,
+  lastHeightRef: React.RefObject<number>,
+) {
+  const top = el.scrollTop;
+  const height = el.scrollHeight;
+  const distance = Math.max(0, height - el.clientHeight - top);
+  // An upward scroll while content isn't shrinking is the reader, even if
+  // they're still within the at-bottom threshold.
+  if (top < lastTopRef.current && height >= lastHeightRef.current) {
+    stickRef.current = false;
+  } else if (distance <= AT_BOTTOM_PX) {
+    stickRef.current = true;
+  }
+  lastTopRef.current = top;
+  lastHeightRef.current = height;
+}
+
 function displayPath(path: string, home: string | null): string {
   if (!home) return path;
   if (path === home) return "~";
@@ -187,32 +204,88 @@ const STATUS_LABELS: Record<LiveStatus, string> = {
 };
 
 function ToolCard({
+  name,
   command,
   status,
   output,
-  cwd,
-  home,
 }: {
+  name: string;
   command: string;
   status: LiveStatus;
   output?: string;
-  cwd?: string;
-  home: string | null;
 }) {
+  const [open, setOpen] = useState(false);
   return (
-    <div className={`tool-card ${status}`}>
-      <div className="tool-head">
-        <span className="tool-prompt">$</span>
-        <code className="tool-command">{command}</code>
-        <span className="tool-status">{STATUS_LABELS[status]}</span>
-      </div>
-      {cwd && (
-        <div className="tool-cwd" title={cwd}>
-          {displayPath(cwd, home)}
+    <div className={open ? `tool-card ${status} open` : `tool-card ${status}`}>
+      <button
+        type="button"
+        className="tool-toggle"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <span className="tool-name">{name === "shell" ? "Shell" : name}</span>
+        {!open && <code className="tool-preview">{command}</code>}
+        <span className="tool-spacer" aria-hidden="true" />
+        {status !== "done" && (
+          <span className="tool-status">{STATUS_LABELS[status]}</span>
+        )}
+      </button>
+      {open && (
+        <div className="tool-body">
+          <div className="tool-head">
+            <span className="tool-prompt">$</span>
+            <code className="tool-command">{command}</code>
+          </div>
+          {output !== undefined && output !== "" && <pre className="tool-output">{output}</pre>}
         </div>
       )}
-      {output !== undefined && output !== "" && <pre className="tool-output">{output}</pre>}
     </div>
+  );
+}
+
+function Reasoning({ text, active = false }: { text: string; active?: boolean }) {
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const stickRef = useRef(true);
+  const lastTopRef = useRef(0);
+  const lastHeightRef = useRef(0);
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (!el || !open || !stickRef.current) return;
+    el.scrollTop = el.scrollHeight;
+  }, [text, open]);
+
+  function onBodyScroll() {
+    const el = bodyRef.current;
+    if (!el) return;
+    updateStick(el, stickRef, lastTopRef, lastHeightRef);
+  }
+
+  return (
+    <details
+      className={active ? "reasoning active" : "reasoning"}
+      onToggle={(e) => {
+        const next = e.currentTarget.open;
+        if (next) {
+          stickRef.current = true;
+          lastTopRef.current = 0;
+          lastHeightRef.current = 0;
+        }
+        setOpen(next);
+      }}
+    >
+      <summary>
+        <span className="reasoning-label">Thinking</span>
+      </summary>
+      <div
+        ref={bodyRef}
+        className="bubble assistant reasoning-body"
+        onScroll={onBodyScroll}
+      >
+        <Markdown text={text} />
+      </div>
+    </details>
   );
 }
 
@@ -220,16 +293,15 @@ export default function App() {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
-  // In-flight turns keyed by session id. Text deltas are kept as separate
-  // chunks (so each newly arrived piece can fade in); tool calls track the
-  // live approval/execution state. A session with an entry here is still
-  // generating, whether or not it is the chat currently on screen.
+  // In-flight turns keyed by session id. Parts keep text, reasoning, and tool
+  // calls in stream order; tools track the live approval/execution state. A
+  // session with an entry here is still generating, whether or not it is the
+  // chat currently on screen.
   const [turns, setTurns] = useState<Record<string, LiveTurn>>({});
   // True only while POST /sessions is in flight from the front page.
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [input, setInput] = useState("");
-  const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   // Models available from the provider (loaded once).
   const [models, setModels] = useState<string[]>([]);
@@ -247,12 +319,14 @@ export default function App() {
   const [picker, setPicker] = useState<FsListing | null>(null);
   const [pickerLoading, setPickerLoading] = useState(false);
   const [deciding, setDeciding] = useState(false);
-  const bottomRef = useRef<HTMLDivElement>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
+  const messagesInnerRef = useRef<HTMLDivElement>(null);
   // Whether to follow new output at the bottom. Turns off when the user
   // scrolls up (so streaming doesn't yank them back down) and back on when
   // they return to the bottom or switch/send.
   const stickRef = useRef(true);
+  const lastScrollTopRef = useRef(0);
+  const lastScrollHeightRef = useRef(0);
   // Latest viewed chat id, for async callbacks that finish after the user may
   // have navigated elsewhere.
   const activeIdRef = useRef<string | null>(null);
@@ -285,10 +359,69 @@ export default function App() {
     }
   }
 
+  // Saved messages and the in-flight turn are flattened into the same keyed
+  // row list. Keys are based on the persistent row position within the session,
+  // so live cards keep their component state (e.g. open/closed) when the turn
+  // finishes and is replaced by the saved history.
+  const rows: ChatRow[] = [];
+  let rowIndex = 0;
+  const rowKey = () => `${activeId ?? "draft"}:${rowIndex++}`;
+  for (const m of messages) {
+    if (m.role === "tool") continue;
+    if (m.role === "user") {
+      rows.push({ kind: "user", key: rowKey(), content: m.content });
+      continue;
+    }
+    if (m.reasoning_content) {
+      rows.push({ kind: "reasoning", key: rowKey(), text: m.reasoning_content, active: false });
+    }
+    if (m.content !== "") {
+      rows.push({ kind: "text", key: rowKey(), text: m.content, streaming: false });
+    }
+    for (const call of m.tool_calls ?? []) {
+      const output = savedToolResults.get(call.id);
+      rows.push({
+        kind: "tool",
+        key: rowKey(),
+        name: call.name,
+        command: toolCommand(call.name, call.arguments),
+        status: savedToolStatus(output),
+        output,
+      });
+    }
+  }
+  if (activeTurn !== undefined) {
+    activeTurn.parts.forEach((part, i) => {
+      if (part.kind === "reasoning") {
+        rows.push({
+          kind: "reasoning",
+          key: rowKey(),
+          text: part.text,
+          active: activeTurn.thinking && i === activeTurn.parts.length - 1,
+        });
+      } else if (part.kind === "text") {
+        rows.push({ kind: "text", key: rowKey(), text: part.text, streaming: true });
+      } else {
+        const tool = activeTurn.tools.find((t) => t.id === part.id);
+        if (!tool) return;
+        rows.push({
+          kind: "tool",
+          key: rowKey(),
+          name: tool.name,
+          command: toolCommand(tool.name, tool.arguments),
+          status: tool.status,
+          output: tool.output,
+        });
+      }
+    });
+  }
+
   /** Change the viewed chat, keeping the ref in sync immediately. */
   function showSession(id: string | null) {
     activeIdRef.current = id;
     stickRef.current = true;
+    lastScrollTopRef.current = 0;
+    lastScrollHeightRef.current = 0;
     setActiveId(id);
   }
 
@@ -350,10 +483,23 @@ export default function App() {
     el.scrollTop = el.scrollHeight;
   }, [messages, activeTurn]);
 
+  // Expanding a collapsible card changes content height without changing
+  // `messages`; keep the conversation pinned to the bottom if we were there.
+  useEffect(() => {
+    const inner = messagesInnerRef.current;
+    const scroller = messagesRef.current;
+    if (!inner || !scroller) return;
+    const observer = new ResizeObserver(() => {
+      if (stickRef.current) scroller.scrollTop = scroller.scrollHeight;
+    });
+    observer.observe(inner);
+    return () => observer.disconnect();
+  }, []);
+
   function onMessagesScroll() {
     const el = messagesRef.current;
     if (!el) return;
-    stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+    updateStick(el, stickRef, lastScrollTopRef, lastScrollHeightRef);
   }
 
   async function changeModel(next: string) {
@@ -407,7 +553,6 @@ export default function App() {
   function newChat() {
     selectSeqRef.current++;
     setError(null);
-    setCopiedIndex(null);
     setConfirmingId(null);
     setPickerOpen(false);
     showSession(null);
@@ -427,7 +572,6 @@ export default function App() {
     }
     const seq = ++selectSeqRef.current;
     setError(null);
-    setCopiedIndex(null);
     setConfirmingId(null);
     setPickerOpen(false);
     setDeciding(false);
@@ -458,31 +602,10 @@ export default function App() {
         delete next[id];
         return next;
       });
-      if (activeIdRef.current === id) {
-        selectSeqRef.current++;
-        showSession(null);
-        setSessionModel(null);
-        setSessionCwd(null);
-        setDraftModel(models[0] ?? null);
-        setDraftCwd(homeDir);
-        setMessages([]);
-        setCopiedIndex(null);
-        setInput("");
-        setDeciding(false);
-      }
+      if (activeIdRef.current === id) newChat();
       await refreshSessions();
     } catch (e) {
       setError(messageOf(e));
-    }
-  }
-
-  async function copyMessage(text: string, index: number) {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedIndex(index);
-      window.setTimeout(() => setCopiedIndex((cur) => (cur === index ? null : cur)), 1500);
-    } catch {
-      // Clipboard unavailable (e.g. insecure context); nothing to do.
     }
   }
 
@@ -536,10 +659,11 @@ export default function App() {
     if (viewing === null && (newChatModel === null || newChatCwd === null)) return;
 
     setError(null);
-    setCopiedIndex(null);
     setConfirmingId(null);
     setInput("");
     stickRef.current = true;
+    lastScrollTopRef.current = 0;
+    lastScrollHeightRef.current = 0;
 
     let id: string;
     if (viewing === null) {
@@ -548,7 +672,10 @@ export default function App() {
       try {
         const session = await api.createSession(newChatModel as string, newChatCwd as string);
         id = session.id;
-        setTurns((prev) => ({ ...prev, [id]: { text: [], tools: [] } }));
+        setTurns((prev) => ({
+          ...prev,
+          [id]: { parts: [], tools: [], thinking: false, streamingText: false },
+        }));
         // Only follow the new chat if the user is still on the front page.
         if (activeIdRef.current === null) {
           showSession(id);
@@ -566,7 +693,10 @@ export default function App() {
       }
     } else {
       id = viewing;
-      setTurns((prev) => ({ ...prev, [id]: { text: [], tools: [] } }));
+      setTurns((prev) => ({
+        ...prev,
+        [id]: { parts: [], tools: [], thinking: false, streamingText: false },
+      }));
       setMessages((prev) => [...prev, { role: "user", content }]);
     }
 
@@ -576,7 +706,35 @@ export default function App() {
           setTurns((prev) => {
             const cur = prev[id];
             if (!cur) return prev;
-            return { ...prev, [id]: { ...cur, text: [...cur.text, text] } };
+            return {
+              ...prev,
+              [id]: {
+                ...cur,
+                thinking: false,
+                streamingText: true,
+                parts: appendPart(cur.parts, { kind: "text", text }),
+              },
+            };
+          }),
+        onReasoning: (text) =>
+          setTurns((prev) => {
+            const cur = prev[id];
+            if (!cur) return prev;
+            return {
+              ...prev,
+              [id]: {
+                ...cur,
+                thinking: true,
+                streamingText: false,
+                parts: appendPart(cur.parts, { kind: "reasoning", text }),
+              },
+            };
+          }),
+        onReasoningDone: () =>
+          setTurns((prev) => {
+            const cur = prev[id];
+            if (!cur) return prev;
+            return { ...prev, [id]: { ...cur, thinking: false, streamingText: false } };
           }),
         onToolCall: (call) =>
           setTurns((prev) => {
@@ -586,7 +744,10 @@ export default function App() {
               ...prev,
               [id]: {
                 ...cur,
+                thinking: false,
+                streamingText: false,
                 tools: [...cur.tools, { ...call, status: "pending" as const }],
+                parts: appendPart(cur.parts, { kind: "tool", id: call.id }),
               },
             };
           }),
@@ -600,10 +761,8 @@ export default function App() {
                 t.status === "denied" ? "denied" : result.is_error ? "error" : "done";
               return { ...t, output: result.output, status };
             });
-            return { ...prev, [id]: { ...cur, tools } };
+            return { ...prev, [id]: { ...cur, thinking: false, streamingText: false, tools } };
           }),
-        onStopped: () => {},
-        onDone: () => {},
         onError: (message) => {
           // Only surface errors for the chat the user is actually looking at.
           if (activeIdRef.current === id) setError(message);
@@ -713,88 +872,60 @@ export default function App() {
 
       <main className={landing ? "chat landing" : "chat"}>
         <div className="messages" ref={messagesRef} onScroll={onMessagesScroll}>
-          <div className="messages-inner">
-            {messages.map((m, i) => {
-              if (m.role === "tool") return null;
-              if (m.role === "user") {
+          <div className="messages-inner" ref={messagesInnerRef}>
+            {rows.map((row) => {
+              if (row.kind === "user") {
                 return (
-                  <div key={i} className="message-row user">
-                    <div className="bubble user">{m.content}</div>
+                  <div key={row.key} className="message-row user">
+                    <div className="bubble user">{row.content}</div>
                   </div>
                 );
               }
-              const calls: ToolCall[] = m.tool_calls ?? [];
-              return (
-                <div key={i} className="message-row assistant">
-                  {m.content !== "" && (
-                    <>
-                      <div className="bubble assistant">
-                        <Markdown text={m.content} />
-                      </div>
-                      <button
-                        className="msg-action"
-                        onClick={() => void copyMessage(m.content, i)}
-                        aria-label="Copy reply"
-                        title="Copy"
-                      >
-                        {copiedIndex === i ? <CheckIcon /> : <CopyIcon />}
-                      </button>
-                    </>
-                  )}
-                  {calls.length > 0 && (
-                    <div className="tool-group">
-                      {calls.map((call) => {
-                        const output = savedToolResults.get(call.id);
-                        return (
-                          <ToolCard
-                            key={call.id}
-                            command={toolCommand(call.name, call.arguments)}
-                            status={savedToolStatus(output)}
-                            output={output}
-                            cwd={sessionCwd ?? undefined}
-                            home={homeDir}
-                          />
-                        );
-                      })}
+              if (row.kind === "reasoning") {
+                return (
+                  <div key={row.key} className="message-row assistant">
+                    <Reasoning text={row.text} active={row.active} />
+                  </div>
+                );
+              }
+              if (row.kind === "text") {
+                return (
+                  <div key={row.key} className="message-row assistant">
+                    <div
+                      className={
+                        row.streaming ? "bubble assistant streaming" : "bubble assistant"
+                      }
+                    >
+                      <Markdown text={row.text} />
                     </div>
-                  )}
+                  </div>
+                );
+              }
+              return (
+                <div key={row.key} className="message-row assistant">
+                  <div className="tool-group">
+                    <ToolCard
+                      name={row.name}
+                      command={row.command}
+                      status={row.status}
+                      output={row.output}
+                    />
+                  </div>
                 </div>
               );
             })}
 
-            {activeTurn !== undefined && (
-              <>
-                {activeTurn.tools.length > 0 && (
-                  <div className="message-row assistant">
-                    <div className="tool-group">
-                      {activeTurn.tools.map((t) => (
-                        <ToolCard
-                          key={t.id}
-                          command={toolCommand(t.name, t.arguments)}
-                          status={t.status}
-                          output={t.output}
-                          cwd={t.cwd}
-                          home={homeDir}
-                        />
-                      ))}
-                    </div>
+            {activeTurn !== undefined &&
+              !activeTurn.thinking &&
+              !activeTurn.streamingText &&
+              !pendingTool &&
+              !activeTurn.tools.some((t) => t.status === "running") && (
+                <div className="message-row assistant" key={`${activeId ?? "draft"}:dots`}>
+                  <div className="bubble assistant streaming">
+                    <Dots />
                   </div>
-                )}
-                {(activeTurn.text.length > 0 || !pendingTool) && (
-                  <div className="message-row assistant">
-                    <div className="bubble assistant streaming">
-                      {activeTurn.text.length === 0 ? (
-                        <Dots />
-                      ) : (
-                        <Markdown text={activeTurn.text.join("")} />
-                      )}
-                    </div>
-                  </div>
-                )}
-              </>
-            )}
-
-            <div ref={bottomRef} />
+                </div>
+              )}
           </div>
         </div>
 

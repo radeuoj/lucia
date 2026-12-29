@@ -1,8 +1,7 @@
 use std::{net::SocketAddr, path::PathBuf, sync::Arc};
 
 use anyhow::{Context, Result};
-use async_openai::{Client, config::OpenAIConfig};
-use lucia::{AppState, router};
+use lucia::{AppState, router, upstream::UpstreamClient};
 use tokio::net::TcpListener;
 use tower_http::services::{ServeDir, ServeFile};
 
@@ -18,16 +17,13 @@ async fn main() -> Result<()> {
         .and_then(|p| p.parse().ok())
         .unwrap_or(3000);
 
-    let mut config = OpenAIConfig::new().with_api_base(&base_url);
-    if let Ok(key) = std::env::var("LUCIA_API_KEY")
-        && !key.is_empty()
-    {
-        config = config.with_api_key(key);
-    }
+    let api_key = std::env::var("LUCIA_API_KEY")
+        .ok()
+        .filter(|key| !key.is_empty());
 
     let state = AppState {
         store: Default::default(),
-        client: Arc::new(Client::with_config(config)),
+        client: Arc::new(UpstreamClient::new(&base_url, api_key)),
         tools: Arc::new(lucia::tools::Tools::default()),
         pending: Default::default(),
     };

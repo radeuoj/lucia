@@ -5,14 +5,13 @@ pub mod upstream;
 
 use std::{collections::HashMap, sync::Arc};
 
-use async_openai::{Client, config::OpenAIConfig};
 use axum::{
     Router,
     routing::{get, post, put},
 };
 use tokio::sync::{Mutex, oneshot};
 
-use crate::{session::Store, tools::Tools};
+use crate::{session::Store, tools::Tools, upstream::UpstreamClient};
 
 /// Accept/deny decisions waiting for the user, keyed by session + tool call id.
 pub type PendingMap = Arc<Mutex<HashMap<String, oneshot::Sender<bool>>>>;
@@ -24,9 +23,16 @@ pub fn pending_key(session_id: &str, call_id: &str) -> String {
 #[derive(Clone)]
 pub struct AppState {
     pub store: Store,
-    pub client: Arc<Client<OpenAIConfig>>,
+    pub client: Arc<UpstreamClient>,
     pub tools: Arc<Tools>,
     pub pending: PendingMap,
+}
+
+pub async fn finish_turn(state: &AppState, id: &str) {
+    if let Some(session) = state.store.write().await.get_mut(id) {
+        session.busy = false;
+        session.cancel = None;
+    }
 }
 
 pub fn router(state: AppState) -> Router {

@@ -63,17 +63,7 @@ impl std::fmt::Debug for Tools {
 
 /// Resolves once the session's cancel flag is set (or its sender is gone).
 pub async fn wait_cancelled(rx: &mut watch::Receiver<bool>) {
-    if *rx.borrow() {
-        return;
-    }
-    loop {
-        if rx.changed().await.is_err() {
-            return;
-        }
-        if *rx.borrow() {
-            return;
-        }
-    }
+    let _ = rx.wait_for(|cancelled| *cancelled).await;
 }
 
 pub fn is_cancelled(rx: &watch::Receiver<bool>) -> bool {

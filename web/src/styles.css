@@ -53,8 +53,6 @@ button:disabled {
   height: 100%;
 }
 
-/* ---------- sidebar ---------- */
-
 .sidebar {
   width: 264px;
   flex: none;
@@ -313,8 +311,6 @@ button:disabled {
   }
 }
 
-/* ---------- chat column ---------- */
-
 .chat {
   flex: 1;
   min-width: 0;
@@ -394,6 +390,11 @@ button:disabled {
 
 .message-row.assistant {
   align-items: flex-start;
+  gap: 10px;
+}
+
+.messages-inner > .message-row.assistant + .message-row.assistant {
+  margin-top: -12px;
 }
 
 .bubble {
@@ -427,8 +428,6 @@ button:disabled {
   height: 5px;
   background: var(--muted);
 }
-
-/* ---------- markdown in assistant replies ---------- */
 
 .bubble.assistant > :first-child {
   margin-top: 0;
@@ -575,27 +574,6 @@ button:disabled {
   padding: 2px 0;
 }
 
-.msg-action {
-  display: grid;
-  place-items: center;
-  margin: 6px 0 0 -4px;
-  padding: 5px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--muted);
-  opacity: 0.7;
-  transition:
-    opacity 0.12s ease,
-    background 0.12s ease;
-}
-
-.msg-action:hover {
-  opacity: 1;
-  background: var(--hover);
-  color: var(--text);
-}
-
 @keyframes pulse {
   0%,
   100% {
@@ -607,8 +585,6 @@ button:disabled {
     transform: scale(1.05);
   }
 }
-
-/* ---------- error + composer ---------- */
 
 .composer-area {
   flex: none;
@@ -841,8 +817,6 @@ button:disabled {
   animation-delay: 0.3s;
 }
 
-/* ---------- tool cards, approval bar, folder picker ---------- */
-
 .tool-group {
   display: flex;
   flex-direction: column;
@@ -850,11 +824,157 @@ button:disabled {
   width: 100%;
 }
 
-.message-row.assistant > .bubble + .tool-group {
-  margin-top: 10px;
+.reasoning {
+  width: 100%;
+  margin: 0;
+}
+
+.reasoning summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 4px;
+  list-style: none;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--muted);
+  user-select: none;
+}
+
+.reasoning summary::-webkit-details-marker {
+  display: none;
+}
+
+.reasoning-label {
+  display: inline-block;
+}
+
+.reasoning.active .reasoning-label,
+.tool-card.running .tool-name {
+  background: linear-gradient(
+    90deg,
+    var(--muted) 0%,
+    var(--muted) 45%,
+    color-mix(in srgb, var(--muted) 70%, var(--text)) 50%,
+    var(--muted) 55%,
+    var(--muted) 100%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: thinking-shine 2.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reasoning.active .reasoning-label,
+  .tool-card.running .tool-name {
+    animation: none;
+  }
+}
+
+@keyframes thinking-shine {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+.reasoning summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-right: 4px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.15s ease;
+}
+
+.reasoning[open] summary::after {
+  transform: rotate(45deg);
+}
+
+.reasoning .reasoning-body {
+  margin: 6px 0 0 2px;
+  padding: 2px 0 2px 14px;
+  border-left: 2px solid var(--border);
+  max-height: 480px;
+  overflow-y: auto;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.reasoning .reasoning-body pre {
+  color: var(--text);
 }
 
 .tool-card {
+  width: 100%;
+}
+
+.tool-toggle {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  user-select: none;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--muted);
+}
+
+.tool-toggle::after {
+  content: "";
+  align-self: center;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-right: 4px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.15s ease;
+}
+
+.tool-card.open .tool-toggle::after {
+  transform: rotate(45deg);
+}
+
+.tool-name {
+  flex: none;
+}
+
+.tool-preview {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text);
+}
+
+.tool-spacer {
+  align-self: center;
+  flex: 1;
+  min-width: 0;
+}
+
+.tool-body {
+  margin-top: 6px;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--sidebar);
@@ -901,15 +1021,6 @@ button:disabled {
 .tool-card.running .tool-status,
 .tool-card.pending .tool-status {
   color: #8a5a00;
-}
-
-.tool-cwd {
-  padding: 0 12px 8px 28px;
-  font-size: 11.5px;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .tool-output {
@@ -1044,7 +1155,7 @@ button:disabled {
 
 .folder-modal {
   width: min(520px, 100%);
-  max-height: min(70vh, 560px);
+  height: min(70vh, 560px);
   display: flex;
   flex-direction: column;
   background: #fff;
@@ -1126,7 +1237,7 @@ button:disabled {
   padding: 6px 8px;
   overflow-y: auto;
   flex: 1;
-  min-height: 120px;
+  min-height: 0;
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
 }

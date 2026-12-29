@@ -2,7 +2,7 @@
 
 A small, personal AI chat harness: a headless **Rust** API that streams replies from any OpenAI-compatible chat provider, plus a clean **React** web client served by the same process.
 
-- **Backend**: [axum](https://github.com/tokio-rs/axum) HTTP server, [async-openai](https://github.com/64bit/async-openai) for the upstream provider, streaming over Server-Sent Events (SSE).
+- **Backend**: [axum](https://github.com/tokio-rs/axum) HTTP server, `reqwest` for the upstream provider, streaming over Server-Sent Events (SSE).
 - **Frontend**: React 19 + Vite + TypeScript. Markdown-rendered assistant replies (`react-markdown` + GFM + LaTeX math via KaTeX, raw HTML escaped), neutral palette, minimal UI.
 - **State**: in-memory sessions only. No database, no accounts, no telemetry.
 
@@ -108,7 +108,7 @@ Session objects look like:
 }
 ```
 
-Messages from a tool-using turn also carry `tool_calls` (on assistant messages) and `tool_call_id`/`name` (on `role: "tool"` messages); these fields are omitted when unused.
+Messages from a tool-using turn also carry `tool_calls` (on assistant messages) and `tool_call_id`/`name` (on `role: "tool"` messages); assistant messages may also carry `reasoning_content`. These fields are omitted when unused.
 
 `title` in the list view is the first user message with whitespace collapsed, truncated to 40 characters plus `…`; it is `null` until a user message exists. `created_at` is Unix time in seconds.
 
@@ -130,6 +130,7 @@ data: {"message":{"role":"assistant","content":"Hello"}}
 | Event | Payload | Meaning |
 | --- | --- | --- |
 | `delta` | `{"text": "..."}` | Next chunk of assistant text. |
+| `reasoning` | `{"text": "..."}` | Next chunk of assistant `reasoning_content`. |
 | `tool_call` | `{"id", "name", "arguments", "cwd"}` | The model wants to run a tool (currently only `shell`) and the server is waiting for approval. |
 | `tool_result` | `{"id", "output", "is_error"}` | The tool call was accepted and finished, or was denied/cancelled/failed. |
 | `done` | `{"message": {"role": "assistant", "content": "..."}}` | The final assistant reply finished and was saved. |

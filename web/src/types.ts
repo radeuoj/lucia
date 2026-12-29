@@ -9,6 +9,7 @@ export interface ToolCall {
 export interface Message {
   role: Role;
   content: string;
+  reasoning_content?: string | null;
   tool_calls?: ToolCall[] | null;
   tool_call_id?: string | null;
   name?: string | null;

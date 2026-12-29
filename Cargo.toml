@@ -5,12 +5,13 @@ edition = "2024"
 
 [dependencies]
 anyhow = "1.0.105"
-async-openai = { version = "0.43.0", features = ["chat-completion", "model"] }
 async-trait = "0.1"
 axum = "0.8.9"
 dotenvy = "0.15.7"
+eventsource-stream = "0.2.3"
 futures = "0.3.34"
 libc = "0.2"
+reqwest = { version = "0.13.5", features = ["json", "stream"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "net", "sync", "process", "time", "io-util"] }

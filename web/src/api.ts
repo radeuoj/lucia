@@ -1,4 +1,4 @@
-import type { FsListing, Message, Session, SessionSummary } from "./types";
+import type { FsListing, Session, SessionSummary } from "./types";
 
 async function errorFrom(res: Response): Promise<Error> {
   let message = `HTTP ${res.status}`;
@@ -95,10 +95,10 @@ export interface ToolResultEvent {
 
 export interface StreamHandlers {
   onDelta: (text: string) => void;
+  onReasoning: (text: string) => void;
+  onReasoningDone: () => void;
   onToolCall: (call: ToolCallEvent) => void;
   onToolResult: (result: ToolResultEvent) => void;
-  onStopped: () => void;
-  onDone: (message: Message) => void;
   onError: (message: string) => void;
 }
 
@@ -141,14 +141,14 @@ export async function sendMessage(
 
     if (event === "delta") {
       handlers.onDelta((payload as { text: string }).text);
+    } else if (event === "reasoning") {
+      handlers.onReasoning((payload as { text: string }).text);
+    } else if (event === "reasoning_done") {
+      handlers.onReasoningDone();
     } else if (event === "tool_call") {
       handlers.onToolCall(payload as ToolCallEvent);
     } else if (event === "tool_result") {
       handlers.onToolResult(payload as ToolResultEvent);
-    } else if (event === "stopped") {
-      handlers.onStopped();
-    } else if (event === "done") {
-      handlers.onDone((payload as { message: Message }).message);
     } else if (event === "error") {
       handlers.onError((payload as { message: string }).message);
     }

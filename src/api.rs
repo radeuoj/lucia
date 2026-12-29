@@ -17,12 +17,10 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
 use crate::{
-    AppState, pending_key,
+    AppState, finish_turn, pending_key,
     session::{Message, Role, Session, id_number, new_id, unix_now},
     upstream,
 };
-
-// ---------- errors & DTOs ----------
 
 #[derive(Debug, Serialize)]
 pub struct ErrorBody {
@@ -92,7 +90,7 @@ pub struct FsView {
     pub dirs: Vec<DirEntryView>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct CreateSessionBody {
     /// Required; the session's model for all of its replies.
     #[serde(default)]
@@ -208,9 +206,10 @@ pub struct ToolResultEvent<'a> {
 }
 
 #[derive(Debug, Serialize)]
-pub struct StoppedEvent {}
+pub struct ReasoningDoneEvent {}
 
-// ---------- handlers ----------
+#[derive(Debug, Serialize)]
+pub struct StoppedEvent {}
 
 pub async fn health() -> &'static str {
     "ok"
@@ -219,10 +218,7 @@ pub async fn health() -> &'static str {
 /// Models available from the upstream provider, sorted alphabetically.
 /// Returns an empty list if the provider can't be reached.
 pub async fn list_models(State(state): State<AppState>) -> Json<ModelsView> {
-    let mut models: Vec<String> = match state.client.models().list().await {
-        Ok(response) => response.data.into_iter().map(|m| m.id).collect(),
-        Err(_) => Vec::new(),
-    };
+    let mut models = state.client.list_models().await.unwrap_or_default();
     models.sort();
     models.dedup();
     Json(ModelsView { models })
@@ -284,10 +280,7 @@ pub async fn create_session(
     State(state): State<AppState>,
     body: Option<Json<CreateSessionBody>>,
 ) -> Result<(StatusCode, Json<SessionView>), ApiError> {
-    let body = body.map(|Json(b)| b).unwrap_or(CreateSessionBody {
-        model: String::new(),
-        cwd: None,
-    });
+    let body = body.map(|Json(b)| b).unwrap_or_default();
     let model = body.model.trim().to_string();
     if model.is_empty() {
         return Err(error(StatusCode::BAD_REQUEST, "model is required"));
@@ -397,13 +390,6 @@ pub async fn decide_tool_call(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn release_session(state: &AppState, id: &str) {
-    if let Some(session) = state.store.write().await.get_mut(id) {
-        session.busy = false;
-        session.cancel = None;
-    }
-}
-
 /// Add a user message to a session and stream the assistant reply as SSE.
 pub async fn post_message(
     State(state): State<AppState>,
@@ -446,20 +432,11 @@ pub async fn post_message(
 
     // Start the upstream call before saving anything, so a provider error is a
     // real HTTP error and leaves the session untouched.
-    let request = match upstream::build_request(&model, &turn_history, &state.tools) {
-        Ok(request) => request,
-        Err(e) => {
-            release_session(&state, &id).await;
-            return Err(error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("could not build request: {e}"),
-            ));
-        }
-    };
-    let stream = match state.client.chat().create_stream(request).await {
+    let request = upstream::build_request(&model, &turn_history, &state.tools);
+    let stream = match state.client.create_stream(&request).await {
         Ok(stream) => stream,
         Err(e) => {
-            release_session(&state, &id).await;
+            finish_turn(&state, &id).await;
             return Err(error(
                 StatusCode::BAD_GATEWAY,
                 format!("upstream model error: {e}"),

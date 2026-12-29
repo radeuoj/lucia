@@ -32,6 +32,8 @@ pub struct Message {
     pub role: Role,
     pub content: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_content: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_calls: Option<Vec<ToolCall>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_call_id: Option<String>,
@@ -44,6 +46,7 @@ impl Message {
         Self {
             role: Role::User,
             content: content.into(),
+            reasoning_content: None,
             tool_calls: None,
             tool_call_id: None,
             name: None,
@@ -54,6 +57,7 @@ impl Message {
         Self {
             role: Role::Assistant,
             content: content.into(),
+            reasoning_content: None,
             tool_calls: None,
             tool_call_id: None,
             name: None,
@@ -64,6 +68,7 @@ impl Message {
         Self {
             role: Role::Assistant,
             content: content.into(),
+            reasoning_content: None,
             tool_calls: Some(tool_calls),
             tool_call_id: None,
             name: None,
@@ -74,10 +79,18 @@ impl Message {
         Self {
             role: Role::Tool,
             content: content.into(),
+            reasoning_content: None,
             tool_calls: None,
             tool_call_id: Some(call.id.clone()),
             name: Some(call.name.clone()),
         }
+    }
+
+    pub fn with_reasoning(mut self, reasoning: String) -> Self {
+        if !reasoning.is_empty() {
+            self.reasoning_content = Some(reasoning);
+        }
+        self
     }
 }
 
