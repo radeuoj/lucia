@@ -50,7 +50,7 @@ export function ToolCard({ name, command, status, output }: ToolCardProps) {
           )}
           <ChevronRight
             className={cn(
-              "size-3 shrink-0 self-center text-muted-foreground transition-transform",
+              "mr-1 size-3 shrink-0 self-center text-muted-foreground transition-transform",
               open && "rotate-90",
             )}
             aria-hidden="true"
@@ -58,7 +58,7 @@ export function ToolCard({ name, command, status, output }: ToolCardProps) {
         </CollapsibleTrigger>
         <CollapsibleContent>
           <div className="mt-1.5 overflow-hidden rounded-[10px] border border-border bg-sidebar font-mono text-[12.5px] leading-[1.5]">
-            <div className="flex items-baseline gap-2 px-3 py-[9px]">
+            <div className="flex max-h-[160px] items-baseline gap-2 overflow-auto px-3 py-[9px]">
               <span className="shrink-0 text-muted-foreground">$</span>
               <code className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground">
                 {command}
