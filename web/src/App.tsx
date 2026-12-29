@@ -149,19 +149,28 @@ function updateStick(
   stickRef: React.RefObject<boolean>,
   lastTopRef: React.RefObject<number>,
   lastHeightRef: React.RefObject<number>,
+  lastClientRef: React.RefObject<number>,
 ) {
   const top = el.scrollTop;
   const height = el.scrollHeight;
-  const distance = Math.max(0, height - el.clientHeight - top);
-  // An upward scroll while content isn't shrinking is the reader, even if
-  // they're still within the at-bottom threshold.
-  if (top < lastTopRef.current && height >= lastHeightRef.current) {
+  const client = el.clientHeight;
+  const distance = Math.max(0, height - client - top);
+  // An upward scroll while content isn't shrinking and the viewport isn't
+  // growing is the reader, even if they're still within the at-bottom
+  // threshold. A growing viewport (e.g. the approval bar collapsing) clamps
+  // scrollTop down too, which must not count as scrolling away.
+  if (
+    top < lastTopRef.current &&
+    height >= lastHeightRef.current &&
+    client <= lastClientRef.current
+  ) {
     stickRef.current = false;
   } else if (distance <= AT_BOTTOM_PX) {
     stickRef.current = true;
   }
   lastTopRef.current = top;
   lastHeightRef.current = height;
+  lastClientRef.current = client;
 }
 
 function displayPath(path: string, home: string | null): string {
@@ -248,6 +257,7 @@ function Reasoning({ text, active = false }: { text: string; active?: boolean })
   const stickRef = useRef(true);
   const lastTopRef = useRef(0);
   const lastHeightRef = useRef(0);
+  const lastClientRef = useRef(0);
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -259,7 +269,7 @@ function Reasoning({ text, active = false }: { text: string; active?: boolean })
   function onBodyScroll() {
     const el = bodyRef.current;
     if (!el) return;
-    updateStick(el, stickRef, lastTopRef, lastHeightRef);
+    updateStick(el, stickRef, lastTopRef, lastHeightRef, lastClientRef);
   }
 
   return (
@@ -271,6 +281,7 @@ function Reasoning({ text, active = false }: { text: string; active?: boolean })
           stickRef.current = true;
           lastTopRef.current = 0;
           lastHeightRef.current = 0;
+          lastClientRef.current = 0;
         }
         setOpen(next);
       }}
@@ -327,6 +338,7 @@ export default function App() {
   const stickRef = useRef(true);
   const lastScrollTopRef = useRef(0);
   const lastScrollHeightRef = useRef(0);
+  const lastScrollClientRef = useRef(0);
   // Latest viewed chat id, for async callbacks that finish after the user may
   // have navigated elsewhere.
   const activeIdRef = useRef<string | null>(null);
@@ -422,6 +434,7 @@ export default function App() {
     stickRef.current = true;
     lastScrollTopRef.current = 0;
     lastScrollHeightRef.current = 0;
+    lastScrollClientRef.current = 0;
     setActiveId(id);
   }
 
@@ -499,7 +512,7 @@ export default function App() {
   function onMessagesScroll() {
     const el = messagesRef.current;
     if (!el) return;
-    updateStick(el, stickRef, lastScrollTopRef, lastScrollHeightRef);
+    updateStick(el, stickRef, lastScrollTopRef, lastScrollHeightRef, lastScrollClientRef);
   }
 
   async function changeModel(next: string) {
@@ -664,6 +677,7 @@ export default function App() {
     stickRef.current = true;
     lastScrollTopRef.current = 0;
     lastScrollHeightRef.current = 0;
+    lastScrollClientRef.current = 0;
 
     let id: string;
     if (viewing === null) {
