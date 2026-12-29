@@ -190,6 +190,12 @@ export function useChatStream({
             if (!cur) return prev;
             return { ...prev, [id]: { ...cur, thinking: false, streamingText: false } };
           }),
+        onContentDone: () =>
+          setTurns((prev) => {
+            const cur = prev[id];
+            if (!cur) return prev;
+            return { ...prev, [id]: { ...cur, streamingText: false } };
+          }),
         onToolCall: (call) =>
           setTurns((prev) => {
             const cur = prev[id];

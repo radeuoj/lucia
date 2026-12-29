@@ -131,6 +131,8 @@ data: {"message":{"role":"assistant","content":"Hello"}}
 | --- | --- | --- |
 | `delta` | `{"text": "..."}` | Next chunk of assistant text. |
 | `reasoning` | `{"text": "..."}` | Next chunk of assistant `reasoning_content`. |
+| `reasoning_done` | `{}` | The model finished the current reasoning block. |
+| `content_done` | `{}` | The model finished the current assistant text block. |
 | `tool_call` | `{"id", "name", "arguments", "cwd"}` | The model wants to run a tool (currently only `shell`) and the server is waiting for approval. |
 | `tool_result` | `{"id", "output", "is_error"}` | The tool call was accepted and finished, or was denied/cancelled/failed. |
 | `done` | `{"message": {"role": "assistant", "content": "..."}}` | The final assistant reply finished and was saved. |

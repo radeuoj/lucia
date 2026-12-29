@@ -107,6 +107,7 @@ export interface StreamHandlers {
   onDelta: (text: string) => void;
   onReasoning: (text: string) => void;
   onReasoningDone: () => void;
+  onContentDone: () => void;
   onToolCall: (call: ToolCallEvent) => void;
   onToolResult: (result: ToolResultEvent) => void;
   onUsage: (usage: TokenUsage) => void;
@@ -156,6 +157,8 @@ export async function sendMessage(
       handlers.onReasoning((payload as { text: string }).text);
     } else if (event === "reasoning_done") {
       handlers.onReasoningDone();
+    } else if (event === "content_done") {
+      handlers.onContentDone();
     } else if (event === "tool_call") {
       handlers.onToolCall(payload as ToolCallEvent);
     } else if (event === "tool_result") {

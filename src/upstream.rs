@@ -12,8 +12,8 @@ use tokio_stream::wrappers::ReceiverStream;
 use crate::{
     AppState,
     api::{
-        DeltaEvent, DoneEvent, ErrorEvent, ReasoningDoneEvent, StoppedEvent, ToolCallEvent,
-        ToolResultEvent, UsageEvent,
+        ContentDoneEvent, DeltaEvent, DoneEvent, ErrorEvent, ReasoningDoneEvent, StoppedEvent,
+        ToolCallEvent, ToolResultEvent, UsageEvent,
     },
     finish_turn, pending_key,
     session::{Message, Role, TokenUsage, ToolCall},
@@ -50,6 +50,22 @@ fn parse_usage(chunk: &Value) -> Option<TokenUsage> {
         prompt_tokens,
         completion_tokens,
         total_tokens,
+    })
+}
+
+/// Live token counts from llama.cpp's cumulative per-chunk `timings` object.
+/// `prompt_n` excludes tokens reused from the KV cache, so the full prompt is
+/// `prompt_n + cache_n`; `predicted_n` is the reply generated so far.
+fn parse_timings_usage(chunk: &Value) -> Option<TokenUsage> {
+    let timings = chunk.get("timings")?.as_object()?;
+    let predicted_n = timings.get("predicted_n")?.as_u64()?;
+    let prompt_n = timings.get("prompt_n").and_then(Value::as_u64).unwrap_or(0);
+    let cache_n = timings.get("cache_n").and_then(Value::as_u64).unwrap_or(0);
+    let prompt_tokens = prompt_n + cache_n;
+    Some(TokenUsage {
+        prompt_tokens,
+        completion_tokens: predicted_n,
+        total_tokens: prompt_tokens + predicted_n,
     })
 }
 
@@ -211,6 +227,7 @@ pub fn build_request(model: &str, history: &[Message], tools: &Tools) -> Value {
         "messages": messages,
         "stream": true,
         "stream_options": { "include_usage": true },
+        "timings_per_token": true,
     });
     let definitions = tool_definitions(tools);
     if !definitions.is_empty() {
@@ -236,6 +253,10 @@ fn reasoning_event(text: &str) -> Event {
 
 fn reasoning_done_event() -> Event {
     sse("reasoning_done", ReasoningDoneEvent {})
+}
+
+fn content_done_event() -> Event {
+    sse("content_done", ContentDoneEvent {})
 }
 
 fn done_event(message: &Message) -> Event {
@@ -396,6 +417,7 @@ pub fn spawn_reply(
             let mut failed: Option<String> = None;
             let mut stopped = false;
             let mut reasoning_open = false;
+            let mut content_open = false;
 
             // Drain one model response, forwarding text deltas as they arrive
             // and accumulating any streamed tool calls and reasoning.
@@ -412,7 +434,12 @@ pub fn spawn_reply(
                             Some(Ok(chunk)) => {
                                 // Usage arrives in the final chunk, often with an empty
                                 // `choices` array, so read it before looking for a delta.
-                                if let Some(usage) = parse_usage(&chunk) {
+                                // Intermediate chunks carry llama.cpp `timings` for live
+                                // counts; prefer the authoritative final `usage` when both
+                                // are present.
+                                if let Some(usage) =
+                                    parse_usage(&chunk).or_else(|| parse_timings_usage(&chunk))
+                                {
                                     record_usage(&state, &session_id, &model, usage, &tx).await;
                                 }
                                 let Some(delta) = chunk.pointer("/choices/0/delta") else {
@@ -427,6 +454,10 @@ pub fn spawn_reply(
                                 // If the client went away these sends fail; keep draining so the
                                 // full reply still gets saved.
                                 if let Some(chunk) = reasoning_chunk {
+                                    if content_open {
+                                        send_event(&tx, content_done_event()).await;
+                                        content_open = false;
+                                    }
                                     send_event(&tx, reasoning_event(chunk)).await;
                                     reasoning_open = true;
                                 }
@@ -436,6 +467,11 @@ pub fn spawn_reply(
                                 }
                                 if let Some(content) = content {
                                     send_event(&tx, delta_event(content)).await;
+                                    content_open = true;
+                                }
+                                if content_open && has_tool_delta {
+                                    send_event(&tx, content_done_event()).await;
+                                    content_open = false;
                                 }
                             }
                             Some(Err(e)) => {
@@ -449,6 +485,9 @@ pub fn spawn_reply(
 
             if reasoning_open {
                 send_event(&tx, reasoning_done_event()).await;
+            }
+            if content_open {
+                send_event(&tx, content_done_event()).await;
             }
 
             if stopped {
@@ -701,6 +740,30 @@ mod tests {
         let tools = Tools::new(Vec::new());
         let request = build_request("model", &[], &tools);
         assert_eq!(request["stream_options"]["include_usage"], true);
+        assert_eq!(request["timings_per_token"], true);
+    }
+
+    #[test]
+    fn live_usage_is_read_from_llamacpp_timings() {
+        let chunk = json!({
+            "choices": [{ "delta": { "content": "hi" } }],
+            "timings": {
+                "cache_n": 800,
+                "prompt_n": 12,
+                "predicted_n": 7,
+                "predicted_per_second": 42.0,
+            },
+        });
+        assert_eq!(
+            parse_timings_usage(&chunk),
+            Some(TokenUsage {
+                prompt_tokens: 812,
+                completion_tokens: 7,
+                total_tokens: 819,
+            })
+        );
+        assert_eq!(parse_timings_usage(&json!({ "timings": {} })), None);
+        assert_eq!(parse_timings_usage(&json!({ "timings": null })), None);
     }
 
     #[test]

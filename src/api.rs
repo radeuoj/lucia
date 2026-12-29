@@ -216,6 +216,9 @@ pub struct ToolResultEvent<'a> {
 pub struct ReasoningDoneEvent {}
 
 #[derive(Debug, Serialize)]
+pub struct ContentDoneEvent {}
+
+#[derive(Debug, Serialize)]
 pub struct StoppedEvent {}
 
 pub async fn health() -> &'static str {
