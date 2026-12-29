@@ -3,7 +3,7 @@
 A small, personal AI chat harness: a headless **Rust** API that streams replies from any OpenAI-compatible chat provider, plus a clean **React** web client served by the same process.
 
 - **Backend**: [axum](https://github.com/tokio-rs/axum) HTTP server, `reqwest` for the upstream provider, streaming over Server-Sent Events (SSE).
-- **Frontend**: React 19 + Vite + TypeScript. Markdown-rendered assistant replies (`react-markdown` + GFM + LaTeX math via KaTeX, raw HTML escaped), neutral palette, minimal UI.
+- **Frontend**: React 19 + Vite + TypeScript. Markdown-rendered assistant replies (`react-markdown` + GFM + LaTeX math via KaTeX, raw HTML escaped), neutral palette, minimal UI. Release builds embed the built web client in the binary via `rust-embed`.
 - **State**: in-memory sessions only. No database, no accounts, no telemetry.
 
 > Status: early prototype. Chat plus a user-approved `shell` tool. Don't expose it to untrusted networks.
@@ -31,15 +31,19 @@ A small, personal AI chat harness: a headless **Rust** API that streams replies 
 ## Quick start
 
 ```sh
-# 1. Build the web client (outputs web/dist)
+# 1. Build the web client (outputs web/dist; must exist before cargo build)
 cd web
 bun install
 bun run build
 cd ..
 
-# 2. Run the server (serves the API and web/dist on :3000)
+# 2. Run the server (serves the API and the embedded web client on :3000)
 cargo run
 ```
+
+Debug builds serve `web/dist` from disk at runtime, so you can rebuild the web
+client without recompiling Rust. Release builds (`cargo build --release`) embed
+`web/dist` into the binary, producing a single self-contained executable.
 
 Open <http://localhost:3000>.
 
@@ -52,7 +56,6 @@ All configuration is via environment variables:
 | `LUCIA_PORT` | `3000` | Port the HTTP server listens on (`127.0.0.1`). |
 | `LUCIA_BASE_URL` | *(required)* | Base URL of the OpenAI-compatible provider (includes `/v1`). The server refuses to start without it. |
 | `LUCIA_API_KEY` | *(unset)* | Bearer token for the provider, if it needs one. |
-| `LUCIA_WEB_DIR` | `web/dist` | Directory of the built frontend to serve. If missing, the server runs API-only. |
 
 Examples:
 

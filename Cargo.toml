@@ -11,9 +11,10 @@ dotenvy = "0.15.7"
 eventsource-stream = "0.2.3"
 futures = "0.3.34"
 libc = "0.2"
+mime_guess = "2"
 reqwest = { version = "0.13.5", features = ["json", "stream"] }
+rust-embed = "8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "net", "sync", "process", "time", "io-util"] }
 tokio-stream = "0.1.19"
-tower-http = { version = "0.6.11", features = ["fs"] }
