@@ -20,7 +20,6 @@ use crate::{
     tools::{ToolCtx, ToolOutput, Tools, is_cancelled, wait_cancelled},
 };
 
-const MAX_TOOL_ROUNDS: usize = 10;
 const APPROVAL_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -540,25 +539,6 @@ pub fn spawn_reply(
                 return;
             }
 
-            if round >= MAX_TOOL_ROUNDS {
-                if !text.is_empty() || !reasoning.is_empty() {
-                    append_message(
-                        &state,
-                        &session_id,
-                        Message::assistant(text).with_reasoning(reasoning),
-                    )
-                    .await;
-                }
-                send_event(
-                    &tx,
-                    error_event(&format!(
-                        "Exceeded maximum of {MAX_TOOL_ROUNDS} tool rounds"
-                    )),
-                )
-                .await;
-                finish_turn(&state, &session_id).await;
-                return;
-            }
             round += 1;
 
             let assistant =
