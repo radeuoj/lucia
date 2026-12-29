@@ -8,6 +8,7 @@ anyhow = "1.0.105"
 async-openai = { version = "0.43.0", features = ["chat-completion", "model"] }
 async-trait = "0.1"
 axum = "0.8.9"
+dotenvy = "0.15.7"
 futures = "0.3.34"
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }

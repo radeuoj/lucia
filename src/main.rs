@@ -8,6 +8,8 @@ use tower_http::services::{ServeDir, ServeFile};
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    dotenvy::dotenv()?;
+
     let base_url = std::env::var("LUCIA_BASE_URL").context(
         "LUCIA_BASE_URL must be set to the provider's base URL (e.g. http://localhost:11434/v1)",
     )?;
