@@ -1,0 +1,330 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+:root {
+  color-scheme: light;
+
+  /* App palette */
+  --bg: #ffffff;
+  --sidebar: #f6f6f6;
+  --hover: #ececec;
+  --active: #e6e6e6;
+  --border: #e4e4e4;
+  --text: #1a1a1a;
+  --muted: #7a7a7a;
+  --accent: #1f1f1f;
+  --accent-hover: #000000;
+  --user-bubble: #f0f0f0;
+  --danger: #b42318;
+  --danger-bg: #fef3f2;
+  --danger-border: #fecdca;
+  --context: #2f6fed;
+  --warning: #b54708;
+}
+
+@theme inline {
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+    sans-serif;
+  --font-serif: ui-serif, Georgia, Cambria, "Times New Roman", Times, serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* shadcn tokens mapped onto the existing palette */
+  --color-background: var(--bg);
+  --color-foreground: var(--text);
+  --color-card: var(--bg);
+  --color-card-foreground: var(--text);
+  --color-popover: var(--bg);
+  --color-popover-foreground: var(--text);
+  --color-primary: var(--accent);
+  --color-primary-foreground: #ffffff;
+  --color-secondary: var(--sidebar);
+  --color-secondary-foreground: var(--text);
+  --color-muted: var(--sidebar);
+  --color-muted-foreground: var(--muted);
+  --color-accent: var(--hover);
+  --color-accent-foreground: var(--text);
+  --color-destructive: var(--danger);
+  --color-destructive-foreground: #ffffff;
+  --color-border: var(--border);
+  --color-input: var(--border);
+  --color-ring: #b3b3b3;
+
+  /* App-specific utility colors */
+  --color-sidebar: var(--sidebar);
+  --color-hover: var(--hover);
+  --color-active: var(--active);
+  --color-user-bubble: var(--user-bubble);
+  --color-danger: var(--danger);
+  --color-danger-bg: var(--danger-bg);
+  --color-danger-border: var(--danger-border);
+  --color-context: var(--context);
+  --color-warning: var(--warning);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+:root {
+  --radius: 0.625rem;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-family: var(--font-sans);
+    font-size: 15px;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+}
+
+@layer components {
+  /* Assistant markdown */
+  .markdown {
+    overflow-wrap: anywhere;
+    line-height: 1.7;
+    font-size: 16px;
+  }
+
+  .markdown > :first-child {
+    margin-top: 0;
+  }
+
+  .markdown > :last-child {
+    margin-bottom: 0;
+  }
+
+  .markdown p,
+  .markdown ul,
+  .markdown ol,
+  .markdown pre,
+  .markdown blockquote,
+  .markdown table {
+    margin: 0 0 0.9em;
+  }
+
+  .markdown h1,
+  .markdown h2,
+  .markdown h3,
+  .markdown h4,
+  .markdown h5,
+  .markdown h6 {
+    margin: 1.2em 0 0.5em;
+    line-height: 1.35;
+    font-weight: 650;
+  }
+
+  .markdown h1 {
+    font-size: 1.4em;
+  }
+  .markdown h2 {
+    font-size: 1.22em;
+  }
+  .markdown h3 {
+    font-size: 1.08em;
+  }
+  .markdown h4,
+  .markdown h5,
+  .markdown h6 {
+    font-size: 1em;
+  }
+
+  .markdown ul,
+  .markdown ol {
+    padding-left: 1.5em;
+  }
+
+  .markdown ul {
+    list-style: disc;
+  }
+  .markdown ol {
+    list-style: decimal;
+  }
+
+  .markdown li {
+    margin: 0.25em 0;
+  }
+
+  .markdown li > p {
+    margin: 0.35em 0;
+  }
+
+  .markdown a {
+    color: #1d4ed8;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .markdown code {
+    font-family: var(--font-mono);
+    font-size: 0.88em;
+    background: var(--sidebar);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 0.1em 0.35em;
+  }
+
+  .markdown pre {
+    background: var(--sidebar);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+    overflow-x: auto;
+    line-height: 1.55;
+  }
+
+  .markdown pre code {
+    background: none;
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    font-size: 0.86em;
+    white-space: pre;
+  }
+
+  .markdown blockquote {
+    padding-left: 14px;
+    border-left: 3px solid var(--border);
+    color: var(--muted);
+  }
+
+  .markdown hr {
+    border: 0;
+    border-top: 1px solid var(--border);
+    margin: 1.2em 0;
+  }
+
+  .markdown table {
+    border-collapse: collapse;
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    font-size: 0.94em;
+  }
+
+  .markdown th,
+  .markdown td {
+    border: 1px solid var(--border);
+    padding: 6px 10px;
+    text-align: left;
+  }
+
+  .markdown th {
+    background: var(--sidebar);
+    font-weight: 600;
+  }
+
+  .markdown img {
+    max-width: 100%;
+    border-radius: 8px;
+  }
+
+  .markdown input[type="checkbox"] {
+    margin-right: 0.4em;
+  }
+
+  .markdown .katex {
+    font-size: 1.05em;
+    overflow-wrap: normal;
+  }
+
+  .markdown .katex-display {
+    margin: 0.9em 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 2px 0;
+  }
+
+  .reasoning-body .markdown {
+    font-size: inherit;
+    line-height: inherit;
+  }
+
+  .reasoning-body .markdown pre {
+    color: var(--text);
+  }
+}
+
+@layer utilities {
+  .animate-dot-pulse {
+    animation: dot-pulse 1.1s ease-in-out infinite;
+  }
+
+  .animate-typing-pulse {
+    animation: typing-pulse 1s ease-in-out infinite;
+  }
+
+  .animate-thinking-shine {
+    background: linear-gradient(
+      90deg,
+      var(--muted) 0%,
+      var(--muted) 45%,
+      color-mix(in srgb, var(--muted) 70%, var(--text)) 50%,
+      var(--muted) 55%,
+      var(--muted) 100%
+    );
+    background-size: 200% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: thinking-shine 2.4s ease-in-out infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .animate-thinking-shine {
+      animation: none;
+    }
+  }
+}
+
+@keyframes dot-pulse {
+  0%,
+  100% {
+    opacity: 0.3;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes typing-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.88);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.05);
+  }
+}
+
+@keyframes thinking-shine {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}

@@ -1,4 +1,9 @@
-import type { FsListing, Session, SessionSummary, TokenUsage } from "./types";
+import type {
+  FsListing,
+  Session,
+  SessionSummary,
+  TokenUsage,
+} from "@/types/session";
 
 async function errorFrom(res: Response): Promise<Error> {
   let message = `HTTP ${res.status}`;
