@@ -41,7 +41,7 @@ export function FolderPicker({ landing, folder }: FolderPickerProps) {
         </button>
       ) : (
         <span
-          className="inline-flex max-w-[300px] items-center gap-1.5 rounded-[7px] bg-transparent px-[9px] py-1 text-[12.5px] leading-[1.4] font-medium text-muted-foreground"
+          className="inline-flex max-w-[300px] items-center gap-1.5 rounded-[7px] bg-transparent px-[9px] py-1 text-[12.5px] leading-[1.4] font-medium text-muted-foreground select-none"
           title={folder.sessionCwd ?? undefined}
         >
           <Folder className="size-3.5 flex-none" aria-hidden="true" />
