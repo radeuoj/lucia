@@ -18,8 +18,8 @@ use tokio::sync::watch;
 
 use crate::{
     AppState, finish_turn, pending_key,
-    session::{Message, Role, Session, id_number, new_id, unix_now},
-    upstream,
+    session::{Message, Role, Session, TokenUsage, id_number, new_id, unix_now},
+    upstream::{self, ModelInfo},
 };
 
 #[derive(Debug, Serialize)]
@@ -112,6 +112,7 @@ pub struct SessionView {
     pub cwd: String,
     pub messages: Vec<Message>,
     pub created_at: u64,
+    pub usage: Option<TokenUsage>,
 }
 
 impl From<&Session> for SessionView {
@@ -122,6 +123,7 @@ impl From<&Session> for SessionView {
             cwd: s.cwd.clone(),
             messages: s.messages.clone(),
             created_at: s.created_at,
+            usage: s.usage,
         }
     }
 }
@@ -158,7 +160,7 @@ pub struct SelectModelBody {
 
 #[derive(Debug, Serialize)]
 pub struct ModelsView {
-    pub models: Vec<String>,
+    pub models: Vec<ModelInfo>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -183,6 +185,11 @@ pub struct DeltaEvent<'a> {
 #[derive(Debug, Serialize)]
 pub struct DoneEvent<'a> {
     pub message: &'a Message,
+}
+
+#[derive(Debug, Serialize)]
+pub struct UsageEvent {
+    pub usage: TokenUsage,
 }
 
 #[derive(Debug, Serialize)]
@@ -219,8 +226,8 @@ pub async fn health() -> &'static str {
 /// Returns an empty list if the provider can't be reached.
 pub async fn list_models(State(state): State<AppState>) -> Json<ModelsView> {
     let mut models = state.client.list_models().await.unwrap_or_default();
-    models.sort();
-    models.dedup();
+    models.sort_by(|a, b| a.id.cmp(&b.id));
+    models.dedup_by(|a, b| a.id == b.id);
     Json(ModelsView { models })
 }
 
@@ -272,7 +279,12 @@ pub async fn select_model(
     let session = sessions
         .get_mut(&id)
         .ok_or_else(|| error(StatusCode::NOT_FOUND, format!("session {id} not found")))?;
-    session.model = model;
+    if session.model != model {
+        session.model = model;
+        // Token counts depend on the model's tokenizer; wait for the new model
+        // to report its own usage.
+        session.usage = None;
+    }
     Ok(Json(SessionView::from(&*session)))
 }
 
@@ -294,6 +306,7 @@ pub async fn create_session(
         cwd: path_string(&cwd),
         messages: Vec::new(),
         created_at: unix_now(),
+        usage: None,
         busy: false,
         cancel: None,
     };

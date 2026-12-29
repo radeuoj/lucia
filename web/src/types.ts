@@ -15,12 +15,19 @@ export interface Message {
   name?: string | null;
 }
 
+export interface TokenUsage {
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+}
+
 export interface Session {
   id: string;
   model: string;
   cwd: string;
   messages: Message[];
   created_at: number;
+  usage: TokenUsage | null;
 }
 
 export interface SessionSummary {

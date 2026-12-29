@@ -13,6 +13,8 @@
   --danger: #b42318;
   --danger-bg: #fef3f2;
   --danger-border: #fecdca;
+  --context: #2f6fed;
+  --warning: #b54708;
   --sans:
     ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
     sans-serif;
@@ -744,6 +746,166 @@ button:disabled {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.composer-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.context-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.context-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  transition: background 0.12s ease;
+}
+
+.context-button:hover,
+.context-button[aria-expanded="true"] {
+  background: var(--hover);
+}
+
+.context-button:focus-visible {
+  outline: 2px solid #b3b3b3;
+  outline-offset: 1px;
+}
+
+.context-ring-track {
+  fill: none;
+  stroke: #dedede;
+  stroke-width: 2;
+}
+
+.context-ring-value {
+  fill: none;
+  stroke: var(--context);
+  stroke-width: 2;
+  stroke-linecap: round;
+  transition:
+    stroke-dashoffset 0.25s ease,
+    stroke 0.2s ease;
+}
+
+.context-button.warning .context-ring-value {
+  stroke: var(--warning);
+}
+
+.context-button.critical .context-ring-value {
+  stroke: var(--danger);
+}
+
+.context-popover {
+  position: absolute;
+  right: -4px;
+  bottom: calc(100% + 10px);
+  z-index: 30;
+  width: 248px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow:
+    0 8px 28px rgba(0, 0, 0, 0.12),
+    0 1px 3px rgba(0, 0, 0, 0.06);
+  text-align: left;
+}
+
+.context-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.context-percent {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--context);
+  font-variant-numeric: tabular-nums;
+}
+
+.context-percent.warning {
+  color: var(--warning);
+}
+
+.context-percent.critical {
+  color: var(--danger);
+}
+
+.context-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.context-stat {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.context-value {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.context-stat.subtle {
+  margin-top: 1px;
+  font-size: 11.5px;
+}
+
+.context-bar {
+  height: 4px;
+  margin-top: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #ececec;
+}
+
+.context-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--context);
+  transition: width 0.25s ease;
+}
+
+.context-bar-fill.warning {
+  background: var(--warning);
+}
+
+.context-bar-fill.critical {
+  background: var(--danger);
+}
+
+.context-warning {
+  margin: 9px 0 0;
+  color: var(--danger);
+  font-size: 11px;
+  line-height: 1.4;
 }
 
 .model-picker {

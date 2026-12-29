@@ -27,6 +27,14 @@ pub struct ToolCall {
     pub arguments: String,
 }
 
+/// Token counts reported by the provider for a completed model request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TokenUsage {
+    pub prompt_tokens: u64,
+    pub completion_tokens: u64,
+    pub total_tokens: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Message {
     pub role: Role,
@@ -103,6 +111,9 @@ pub struct Session {
     pub cwd: String,
     pub messages: Vec<Message>,
     pub created_at: u64,
+    /// Usage reported by the provider for the latest completed request. Cleared
+    /// when the session switches models; never estimated locally.
+    pub usage: Option<TokenUsage>,
     /// True while an assistant reply is being generated for this session.
     pub busy: bool,
     /// Signals the running turn's task to cancel. Present only while busy.

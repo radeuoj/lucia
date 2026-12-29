@@ -1,4 +1,4 @@
-import type { FsListing, Session, SessionSummary } from "./types";
+import type { FsListing, Session, SessionSummary, TokenUsage } from "./types";
 
 async function errorFrom(res: Response): Promise<Error> {
   let message = `HTTP ${res.status}`;
@@ -64,8 +64,13 @@ export function listDirs(path?: string): Promise<FsListing> {
   return request<FsListing>(`/fs${query}`);
 }
 
+export interface ModelInfo {
+  id: string;
+  context_window: number | null;
+}
+
 export interface ModelsInfo {
-  models: string[];
+  models: ModelInfo[];
 }
 
 export function listModels(): Promise<ModelsInfo> {
@@ -99,6 +104,7 @@ export interface StreamHandlers {
   onReasoningDone: () => void;
   onToolCall: (call: ToolCallEvent) => void;
   onToolResult: (result: ToolResultEvent) => void;
+  onUsage: (usage: TokenUsage) => void;
   onError: (message: string) => void;
 }
 
@@ -149,6 +155,8 @@ export async function sendMessage(
       handlers.onToolCall(payload as ToolCallEvent);
     } else if (event === "tool_result") {
       handlers.onToolResult(payload as ToolResultEvent);
+    } else if (event === "usage") {
+      handlers.onUsage((payload as { usage: TokenUsage }).usage);
     } else if (event === "error") {
       handlers.onError((payload as { message: string }).message);
     }

@@ -4,6 +4,7 @@ use axum::response::sse::Event;
 use eventsource_stream::Eventsource;
 use futures::{StreamExt, stream::BoxStream};
 use reqwest::{Client, Method};
+use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_stream::wrappers::ReceiverStream;
@@ -12,15 +13,45 @@ use crate::{
     AppState,
     api::{
         DeltaEvent, DoneEvent, ErrorEvent, ReasoningDoneEvent, StoppedEvent, ToolCallEvent,
-        ToolResultEvent,
+        ToolResultEvent, UsageEvent,
     },
     finish_turn, pending_key,
-    session::{Message, Role, ToolCall},
+    session::{Message, Role, TokenUsage, ToolCall},
     tools::{ToolCtx, ToolOutput, Tools, is_cancelled, wait_cancelled},
 };
 
 const MAX_TOOL_ROUNDS: usize = 10;
 const APPROVAL_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ModelInfo {
+    pub id: String,
+    pub context_window: Option<u64>,
+}
+
+fn model_info(value: &Value) -> Option<ModelInfo> {
+    let id = value["id"].as_str()?.to_string();
+    let context_window = value
+        .pointer("/meta/n_ctx")
+        .and_then(Value::as_u64)
+        .filter(|size| *size > 0);
+    Some(ModelInfo { id, context_window })
+}
+
+fn parse_usage(chunk: &Value) -> Option<TokenUsage> {
+    let usage = chunk.get("usage")?.as_object()?;
+    let prompt_tokens = usage.get("prompt_tokens")?.as_u64()?;
+    let completion_tokens = usage.get("completion_tokens")?.as_u64()?;
+    let total_tokens = usage
+        .get("total_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(prompt_tokens + completion_tokens);
+    Some(TokenUsage {
+        prompt_tokens,
+        completion_tokens,
+        total_tokens,
+    })
+}
 
 #[derive(Clone)]
 pub struct UpstreamClient {
@@ -48,7 +79,7 @@ impl UpstreamClient {
         request
     }
 
-    pub async fn list_models(&self) -> Result<Vec<String>, String> {
+    pub async fn list_models(&self) -> Result<Vec<ModelInfo>, String> {
         let response = self
             .request(Method::GET, "/models")
             .send()
@@ -60,12 +91,7 @@ impl UpstreamClient {
         let body: Value = response.json().await.map_err(|e| e.to_string())?;
         Ok(body["data"]
             .as_array()
-            .map(|models| {
-                models
-                    .iter()
-                    .filter_map(|model| model["id"].as_str().map(str::to_string))
-                    .collect()
-            })
+            .map(|models| models.iter().filter_map(model_info).collect())
             .unwrap_or_default())
     }
 
@@ -184,6 +210,7 @@ pub fn build_request(model: &str, history: &[Message], tools: &Tools) -> Value {
         "model": model,
         "messages": messages,
         "stream": true,
+        "stream_options": { "include_usage": true },
     });
     let definitions = tool_definitions(tools);
     if !definitions.is_empty() {
@@ -246,6 +273,10 @@ fn stopped_event() -> Event {
     sse("stopped", StoppedEvent {})
 }
 
+fn usage_event(usage: &TokenUsage) -> Event {
+    sse("usage", UsageEvent { usage: *usage })
+}
+
 async fn send_event(tx: &mpsc::Sender<Result<Event, Infallible>>, event: Event) {
     let _ = tx.send(Ok(event)).await;
 }
@@ -264,6 +295,28 @@ async fn record_message(
 ) {
     append_message(state, session_id, message.clone()).await;
     history.push(message);
+}
+
+/// Keep usage only when it belongs to the session's current model. A model can
+/// be switched while a turn is still running; the in-flight request then
+/// belongs to the old model and must not repopulate the cleared usage.
+async fn record_usage(
+    state: &AppState,
+    session_id: &str,
+    model: &str,
+    usage: TokenUsage,
+    tx: &mpsc::Sender<Result<Event, Infallible>>,
+) {
+    let mut sessions = state.store.write().await;
+    let Some(session) = sessions.get_mut(session_id) else {
+        return;
+    };
+    if session.model != model {
+        return;
+    }
+    session.usage = Some(usage);
+    drop(sessions);
+    send_event(tx, usage_event(&usage)).await;
 }
 
 #[derive(Default)]
@@ -357,6 +410,11 @@ pub fn spawn_reply(
                         match item {
                             None => break,
                             Some(Ok(chunk)) => {
+                                // Usage arrives in the final chunk, often with an empty
+                                // `choices` array, so read it before looking for a delta.
+                                if let Some(usage) = parse_usage(&chunk) {
+                                    record_usage(&state, &session_id, &model, usage, &tx).await;
+                                }
                                 let Some(delta) = chunk.pointer("/choices/0/delta") else {
                                     continue;
                                 };
@@ -637,6 +695,71 @@ pub fn spawn_reply(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn request_asks_for_reported_usage() {
+        let tools = Tools::new(Vec::new());
+        let request = build_request("model", &[], &tools);
+        assert_eq!(request["stream_options"]["include_usage"], true);
+    }
+
+    #[test]
+    fn usage_is_read_from_a_chunk_without_choices() {
+        let chunk = json!({
+            "choices": [],
+            "usage": {
+                "prompt_tokens": 812,
+                "completion_tokens": 35,
+                "total_tokens": 847,
+            },
+        });
+        assert_eq!(
+            parse_usage(&chunk),
+            Some(TokenUsage {
+                prompt_tokens: 812,
+                completion_tokens: 35,
+                total_tokens: 847,
+            })
+        );
+    }
+
+    #[test]
+    fn usage_without_total_is_still_usable() {
+        let chunk = json!({
+            "usage": { "prompt_tokens": 10, "completion_tokens": 4 },
+        });
+        assert_eq!(
+            parse_usage(&chunk),
+            Some(TokenUsage {
+                prompt_tokens: 10,
+                completion_tokens: 4,
+                total_tokens: 14,
+            })
+        );
+        assert_eq!(parse_usage(&json!({ "usage": null })), None);
+    }
+
+    #[test]
+    fn model_info_uses_llamacpp_runtime_context_size() {
+        let model = json!({
+            "id": "qwen",
+            "meta": { "n_ctx": 128000, "n_ctx_train": 1048576 },
+        });
+        assert_eq!(
+            model_info(&model),
+            Some(ModelInfo {
+                id: "qwen".into(),
+                context_window: Some(128000),
+            })
+        );
+        assert_eq!(
+            model_info(&json!({ "id": "other" })),
+            Some(ModelInfo {
+                id: "other".into(),
+                context_window: None,
+            })
+        );
+    }
 
     #[test]
     fn assistant_reasoning_is_replayed() {

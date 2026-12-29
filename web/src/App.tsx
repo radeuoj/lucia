@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import * as api from "./api";
-import type { FsListing, Message, SessionSummary } from "./types";
+import type { FsListing, Message, SessionSummary, TokenUsage } from "./types";
 import { Markdown } from "./Markdown";
 
 function messageOf(e: unknown): string {
@@ -173,6 +173,13 @@ function updateStick(
   lastClientRef.current = client;
 }
 
+function formatTokens(tokens: number): string {
+  return Math.max(0, Math.round(tokens)).toLocaleString("en-US");
+}
+
+const CONTEXT_RADIUS = 7;
+const CONTEXT_CIRCUMFERENCE = 2 * Math.PI * CONTEXT_RADIUS;
+
 function displayPath(path: string, home: string | null): string {
   if (!home) return path;
   if (path === home) return "~";
@@ -316,12 +323,17 @@ export default function App() {
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   // Models available from the provider (loaded once).
   const [models, setModels] = useState<string[]>([]);
+  const [contextWindows, setContextWindows] = useState<Record<string, number | null>>({});
   const [modelsLoaded, setModelsLoaded] = useState(false);
   // Landing page: model the next session will be created with (first available by default).
   const [draftModel, setDraftModel] = useState<string | null>(null);
   // Model stored on the currently viewed session.
   const [sessionModel, setSessionModel] = useState<string | null>(null);
   const [switchingModel, setSwitchingModel] = useState(false);
+  // Token counts reported by the provider for the latest completed request.
+  const [sessionUsage, setSessionUsage] = useState<TokenUsage | null>(null);
+  const [contextOpen, setContextOpen] = useState(false);
+  const contextRef = useRef<HTMLDivElement>(null);
   // Working folder: choosable on the landing page, locked once a session exists.
   const [homeDir, setHomeDir] = useState<string | null>(null);
   const [draftCwd, setDraftCwd] = useState<string | null>(null);
@@ -356,6 +368,30 @@ export default function App() {
     selectedModel !== null && !models.includes(selectedModel)
       ? [...models, selectedModel].sort()
       : models;
+  const contextWindow = selectedModel !== null ? (contextWindows[selectedModel] ?? null) : null;
+  const contextUsed = sessionUsage
+    ? sessionUsage.prompt_tokens + sessionUsage.completion_tokens
+    : null;
+  const contextAvailable =
+    contextWindow !== null ? contextWindow - (contextUsed ?? 0) : null;
+  const contextPercent =
+    contextUsed !== null && contextWindow !== null && contextWindow > 0
+      ? (contextUsed / contextWindow) * 100
+      : null;
+  const contextLevel =
+    contextPercent === null
+      ? "neutral"
+      : contextPercent >= 95
+        ? "critical"
+        : contextPercent >= 80
+          ? "warning"
+          : "normal";
+  const contextLabel =
+    contextUsed === null
+      ? "Context: no usage reported yet"
+      : contextWindow !== null && contextPercent !== null
+        ? `Context: ${formatTokens(contextUsed)} of ${formatTokens(contextWindow)} used (${Math.round(contextPercent)}%)`
+        : `Context: ${formatTokens(contextUsed)} tokens used`;
   const folderLabel = landing
     ? draftCwd
       ? displayPath(draftCwd, homeDir)
@@ -456,9 +492,12 @@ export default function App() {
       .listModels()
       .then((info) => {
         if (cancelled) return;
-        setModels(info.models);
+        setModels(info.models.map((model) => model.id));
+        setContextWindows(
+          Object.fromEntries(info.models.map((model) => [model.id, model.context_window])),
+        );
         // Default for a new chat: the first model the provider lists.
-        setDraftModel(info.models[0] ?? null);
+        setDraftModel(info.models[0]?.id ?? null);
       })
       .catch((e) => {
         if (!cancelled) setError(messageOf(e));
@@ -515,6 +554,22 @@ export default function App() {
     updateStick(el, stickRef, lastScrollTopRef, lastScrollHeightRef, lastScrollClientRef);
   }
 
+  useEffect(() => {
+    if (!contextOpen) return;
+    function onMouseDown(e: MouseEvent) {
+      if (!contextRef.current?.contains(e.target as Node)) setContextOpen(false);
+    }
+    function onKeyDown(e: globalThis.KeyboardEvent) {
+      if (e.key === "Escape") setContextOpen(false);
+    }
+    document.addEventListener("mousedown", onMouseDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [contextOpen]);
+
   async function changeModel(next: string) {
     if (next === selectedModel || switchingModel) return;
     if (landing) {
@@ -528,7 +583,10 @@ export default function App() {
     setSwitchingModel(true);
     try {
       const session = await api.selectSessionModel(id, next);
-      if (activeIdRef.current === id) setSessionModel(session.model);
+      if (activeIdRef.current === id) {
+        setSessionModel(session.model);
+        setSessionUsage(session.usage);
+      }
       setModels((prev) =>
         prev.includes(session.model) ? prev : [...prev, session.model].sort(),
       );
@@ -568,8 +626,10 @@ export default function App() {
     setError(null);
     setConfirmingId(null);
     setPickerOpen(false);
+    setContextOpen(false);
     showSession(null);
     setSessionModel(null);
+    setSessionUsage(null);
     setSessionCwd(null);
     setDraftModel(models[0] ?? null);
     setDraftCwd(homeDir);
@@ -595,6 +655,8 @@ export default function App() {
       setSessionModel(session.model);
       setSessionCwd(session.cwd);
       setMessages(session.messages);
+      setSessionUsage(session.usage);
+      setContextOpen(false);
     } catch (e) {
       if (selectSeqRef.current !== seq) return;
       setError(messageOf(e));
@@ -695,6 +757,7 @@ export default function App() {
           showSession(id);
           setSessionModel(session.model);
           setSessionCwd(session.cwd);
+          setSessionUsage(session.usage);
           setMessages([{ role: "user", content }]);
         }
         void refreshSessions();
@@ -777,6 +840,9 @@ export default function App() {
             });
             return { ...prev, [id]: { ...cur, thinking: false, streamingText: false, tools } };
           }),
+        onUsage: (usage) => {
+          if (activeIdRef.current === id) setSessionUsage(usage);
+        },
         onError: (message) => {
           // Only surface errors for the chat the user is actually looking at.
           if (activeIdRef.current === id) setError(message);
@@ -795,6 +861,7 @@ export default function App() {
           if (activeIdRef.current === id) {
             setMessages(session.messages);
             setSessionCwd(session.cwd);
+            setSessionUsage(session.usage);
           }
         } catch {
           // Session was deleted or the server went away; keep what's on screen.
@@ -1067,28 +1134,119 @@ export default function App() {
                     </span>
                   )}
                 </div>
-                <div className="model-picker">
-                  <select
-                    className="model-select"
-                    value={selectedModel ?? ""}
-                    onChange={(e) => void changeModel(e.target.value)}
-                    disabled={selectedModel === null || switchingModel}
-                    aria-label="Model"
-                    title="Model"
-                  >
-                    {selectedModel === null ? (
-                      <option value="">
-                        {modelsLoaded ? "No models available" : "Loading models…"}
-                      </option>
-                    ) : (
-                      modelOptions.map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))
+                <div className="composer-controls">
+                  <div className="context-wrap" ref={contextRef}>
+                    <button
+                      type="button"
+                      className={`context-button ${contextLevel}`}
+                      onClick={() => setContextOpen((open) => !open)}
+                      aria-label={contextLabel}
+                      title={contextLabel}
+                      aria-haspopup="dialog"
+                      aria-expanded={contextOpen}
+                      aria-controls="context-popover"
+                    >
+                      <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+                        <circle
+                          className="context-ring-track"
+                          cx="10"
+                          cy="10"
+                          r={CONTEXT_RADIUS}
+                        />
+                        {contextPercent !== null && contextPercent > 0 && (
+                          <circle
+                            className="context-ring-value"
+                            cx="10"
+                            cy="10"
+                            r={CONTEXT_RADIUS}
+                            strokeDasharray={CONTEXT_CIRCUMFERENCE}
+                            strokeDashoffset={
+                              CONTEXT_CIRCUMFERENCE *
+                              (1 - Math.min(100, contextPercent) / 100)
+                            }
+                            transform="rotate(-90 10 10)"
+                          />
+                        )}
+                      </svg>
+                    </button>
+                    {contextOpen && (
+                      <div
+                        className="context-popover"
+                        id="context-popover"
+                        role="dialog"
+                        aria-label="Context usage"
+                      >
+                        <div className="context-popover-head">
+                          <span>Context</span>
+                          {contextPercent !== null && (
+                            <span className={`context-percent ${contextLevel}`}>
+                              {Math.round(contextPercent)}%
+                            </span>
+                          )}
+                        </div>
+                        <div className="context-stats">
+                          <div className="context-stat">
+                            <span>Used</span>
+                            <span className="context-value">
+                              {formatTokens(contextUsed ?? 0)}
+                            </span>
+                          </div>
+                          <div className="context-stat">
+                            <span>Available</span>
+                            <span className="context-value">
+                              {contextAvailable === null
+                                ? "Unknown"
+                                : formatTokens(Math.max(0, contextAvailable))}
+                            </span>
+                          </div>
+                          <div className="context-stat subtle">
+                            <span>Window</span>
+                            <span className="context-value">
+                              {contextWindow === null ? "Unknown" : formatTokens(contextWindow)}
+                            </span>
+                          </div>
+                        </div>
+                        {contextPercent !== null && (
+                          <div className="context-bar" aria-hidden="true">
+                            <span
+                              className={`context-bar-fill ${contextLevel}`}
+                              style={{
+                                width: `${Math.min(100, Math.max(0, contextPercent))}%`,
+                              }}
+                            />
+                          </div>
+                        )}
+                        {contextAvailable !== null && contextAvailable < 0 && (
+                          <p className="context-warning">
+                            Over the window by {formatTokens(-contextAvailable)} tokens.
+                          </p>
+                        )}
+                      </div>
                     )}
-                  </select>
-                  <ChevronIcon />
+                  </div>
+                  <div className="model-picker">
+                    <select
+                      className="model-select"
+                      value={selectedModel ?? ""}
+                      onChange={(e) => void changeModel(e.target.value)}
+                      disabled={selectedModel === null || switchingModel}
+                      aria-label="Model"
+                      title="Model"
+                    >
+                      {selectedModel === null ? (
+                        <option value="">
+                          {modelsLoaded ? "No models available" : "Loading models…"}
+                        </option>
+                      ) : (
+                        modelOptions.map((m) => (
+                          <option key={m} value={m}>
+                            {m}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                    <ChevronIcon />
+                  </div>
                 </div>
               </div>
             </form>
