@@ -32,7 +32,7 @@ export function FolderPicker({ landing, folder }: FolderPickerProps) {
       {landing ? (
         <button
           type="button"
-          className="inline-flex h-auto max-w-[300px] items-center gap-1.5 rounded-[7px] bg-transparent px-[9px] py-1 text-[12.5px] leading-[1.4] font-medium text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#b3b3b3]"
+          className="inline-flex h-auto max-w-[300px] items-center gap-1.5 rounded-[7px] bg-transparent px-[9px] py-1 text-[12.5px] leading-[1.4] font-medium text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
           onClick={openPicker}
           title={folder.draftCwd ?? undefined}
         >
@@ -55,7 +55,7 @@ export function FolderPicker({ landing, folder }: FolderPickerProps) {
           if (!open) closePicker();
         }}
       >
-        <DialogContent className="flex h-[min(70vh,560px)] w-[min(520px,calc(100%-48px))] max-w-none flex-col gap-0 overflow-hidden rounded-2xl border-border bg-white p-0 shadow-[0_16px_48px_rgba(0,0,0,0.18)] sm:max-w-none">
+        <DialogContent className="flex h-[min(70vh,560px)] w-[min(520px,calc(100%-48px))] max-w-none flex-col gap-0 overflow-hidden rounded-2xl border-border bg-background p-0 shadow-[0_16px_48px_rgba(0,0,0,0.18)] sm:max-w-none">
           <div className="flex items-center justify-between pt-3.5 pr-4 pb-2.5 pl-[18px]">
             <DialogTitle className="text-[15px] leading-none font-[650]">
               Working folder
@@ -79,7 +79,7 @@ export function FolderPicker({ landing, folder }: FolderPickerProps) {
             <Button
               type="button"
               variant="outline"
-              className="h-auto flex-none rounded-[7px] border-border bg-white px-2.5 py-1 text-xs font-[550]"
+              className="h-auto flex-none rounded-[7px] border-border bg-background px-2.5 py-1 text-xs font-[550]"
               onClick={() => picker?.parent && void browse(picker.parent)}
               disabled={!picker?.parent || pickerLoading}
             >

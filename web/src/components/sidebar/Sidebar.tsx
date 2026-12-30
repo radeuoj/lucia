@@ -32,24 +32,20 @@ export function Sidebar({
         lucia
       </div>
 
-      <nav className="mb-2 flex flex-col gap-px">
+      <nav className="mb-px flex flex-col gap-px">
         <button
           type="button"
           className={cn(
-            "flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-2 text-left text-sm font-medium text-foreground transition-colors hover:bg-hover disabled:opacity-50",
-            landing && "bg-active",
+            "flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-2 text-left text-sm font-medium text-foreground transition-colors",
+            landing ? "bg-active" : "hover:bg-hover",
           )}
           onClick={onNewChat}
           aria-current={landing ? "page" : undefined}
         >
-          <Plus className={cn("size-4", landing ? "text-foreground" : "text-muted-foreground")} aria-hidden="true" />
+          <Plus className="size-4" aria-hidden="true" />
           <span>New chat</span>
         </button>
       </nav>
-
-      <div className="px-2.5 pt-1.5 pb-[5px] text-[11.5px] font-semibold tracking-[0.07em] text-muted-foreground uppercase">
-        Chats
-      </div>
 
       <ul className="m-0 flex min-h-0 flex-1 list-none flex-col gap-px overflow-y-auto p-0">
         {sessions.map((s) => (

@@ -74,8 +74,6 @@ export default function App() {
     setViewEpoch((n) => n + 1);
     folder.closePicker();
     showSession(null);
-    models.resetForNewChat();
-    folder.resetForNewChat();
     setSessionUsage(null);
     chat.resetConversation();
   }

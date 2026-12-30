@@ -49,7 +49,7 @@ export function ContextUsage({ usage, contextWindow, sessionKey }: ContextUsageP
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="inline-flex size-7 items-center justify-center rounded-[7px] bg-transparent text-muted-foreground transition-colors hover:bg-hover data-[state=open]:bg-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#b3b3b3]"
+          className="inline-flex size-7 items-center justify-center rounded-[7px] bg-transparent text-muted-foreground transition-colors hover:bg-hover data-[state=open]:bg-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
           aria-label={contextLabel}
           title={contextLabel}
         >
@@ -59,7 +59,7 @@ export function ContextUsage({ usage, contextWindow, sessionKey }: ContextUsageP
               cy="10"
               r={CONTEXT_RADIUS}
               fill="none"
-              stroke="#dedede"
+              className="stroke-border"
               strokeWidth="2"
             />
             {contextPercent !== null && contextPercent > 0 && (
@@ -92,7 +92,7 @@ export function ContextUsage({ usage, contextWindow, sessionKey }: ContextUsageP
         side="top"
         align="end"
         sideOffset={10}
-        className="w-[248px] rounded-[10px] border-border bg-white p-3 text-left shadow-[0_8px_28px_rgba(0,0,0,0.12),0_1px_3px_rgba(0,0,0,0.06)]"
+        className="w-[248px] rounded-[10px] border-border bg-background p-3 text-left shadow-[0_8px_28px_rgba(0,0,0,0.12),0_1px_3px_rgba(0,0,0,0.06)]"
       >
         <div className="mb-2.5 flex items-center justify-between text-[12.5px] font-semibold">
           <span>Context</span>
@@ -137,7 +137,7 @@ export function ContextUsage({ usage, contextWindow, sessionKey }: ContextUsageP
 
         {contextPercent !== null && (
           <div
-            className="mt-2.5 h-1 overflow-hidden rounded-full bg-[#ececec]"
+            className="mt-2.5 h-1 overflow-hidden rounded-full bg-hover"
             aria-hidden="true"
           >
             <span

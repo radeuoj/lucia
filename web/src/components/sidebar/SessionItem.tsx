@@ -41,7 +41,7 @@ export function SessionItem({
           <span className="inline-flex flex-none items-center gap-1">
             <button
               type="button"
-              className="rounded-[7px] px-[9px] py-[3px] text-xs leading-[1.4] font-semibold whitespace-nowrap text-danger transition-colors hover:bg-danger/9 disabled:opacity-50"
+              className="rounded-[7px] px-[9px] py-[3px] text-xs leading-[1.4] font-semibold whitespace-nowrap text-danger transition-colors hover:bg-danger/9"
               onClick={onConfirmDelete}
             >
               Delete
@@ -59,22 +59,17 @@ export function SessionItem({
         <>
           <button
             type="button"
-            className="flex h-full min-w-0 flex-1 items-center gap-[9px] px-[11px] text-left disabled:opacity-60"
+            className="flex h-full min-w-0 flex-1 items-center gap-[9px] px-[11px] text-left"
             title={session.title ?? "New chat"}
             onClick={onSelect}
           >
-            <span
-              className={cn(
-                "truncate text-sm",
-                active ? "[font-weight:550]" : "[font-weight:450]",
-              )}
-            >
+            <span className="truncate text-sm font-medium">
               {session.title ?? "New chat"}
             </span>
           </button>
           <button
             type="button"
-            className="grid size-6 flex-none place-items-center rounded-md bg-transparent p-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 group-data-[active=true]:opacity-100 hover:bg-black/5 hover:text-danger disabled:opacity-25 [@media(hover:none)]:opacity-100"
+            className="grid size-6 flex-none place-items-center rounded-md bg-transparent p-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 group-data-[active=true]:opacity-100 hover:bg-danger/9 hover:text-danger [@media(hover:none)]:opacity-100"
             title="Delete chat"
             aria-label={`Delete chat ${session.id}`}
             onClick={onAskDelete}

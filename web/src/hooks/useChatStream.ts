@@ -39,8 +39,16 @@ export function useChatStream({
   const [turns, setTurns] = useState<Record<string, LiveTurn>>({});
   // True only while POST /sessions is in flight from the front page.
   const [creating, setCreating] = useState(false);
-  const [input, setInput] = useState("");
+  // Prompt drafts keyed by session id; the landing page gets its own draft.
+  // Switching sessions keeps each one's typed text instead of carrying it over.
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const draftKey = activeId ?? "new";
+  const input = drafts[draftKey] ?? "";
   const [deciding, setDeciding] = useState(false);
+
+  function setInput(value: string) {
+    setDrafts((prev) => ({ ...prev, [draftKey]: value }));
+  }
 
   const activeTurn = activeId !== null ? turns[activeId] : undefined;
   const pendingTool = activeTurn?.tools.find((t) => t.status === "pending");
@@ -54,7 +62,6 @@ export function useChatStream({
 
   function resetConversation() {
     setMessages([]);
-    setInput("");
     setDeciding(false);
   }
 

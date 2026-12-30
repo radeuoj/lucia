@@ -13,7 +13,7 @@ interface ApprovalBarProps {
 export function ApprovalBar({ tool, homeDir, deciding, onDecide }: ApprovalBarProps) {
   return (
     <div
-      className="mx-auto flex max-w-[740px] flex-col gap-2 rounded-[18px] border border-border bg-white py-3 pr-3.5 pl-4 shadow-[0_2px_12px_rgba(0,0,0,0.05)]"
+      className="mx-auto flex max-w-[740px] flex-col gap-2 rounded-[18px] border border-border bg-background py-3 pr-3.5 pl-4 shadow-[0_2px_12px_rgba(0,0,0,0.05)]"
       role="group"
       aria-label="Shell command approval"
     >

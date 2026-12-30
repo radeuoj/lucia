@@ -31,7 +31,7 @@ export function ModelSelector({
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="inline-flex h-7 max-w-[260px] items-center gap-1 rounded-[7px] bg-transparent px-[9px] text-[12.5px] leading-[1.4] font-medium text-muted-foreground transition-colors hover:bg-hover hover:text-foreground data-[state=open]:bg-hover data-[state=open]:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#b3b3b3] disabled:cursor-default disabled:opacity-60 disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
+          className="inline-flex h-7 max-w-[260px] items-center gap-1 rounded-[7px] bg-transparent px-[9px] text-[12.5px] leading-[1.4] font-medium text-muted-foreground transition-colors hover:bg-hover hover:text-foreground data-[state=open]:bg-hover data-[state=open]:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:cursor-default disabled:opacity-60 disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
           disabled={disabled}
           aria-label="Model"
           title="Model"
@@ -44,7 +44,7 @@ export function ModelSelector({
         align="end"
         side="top"
         sideOffset={10}
-        className="max-h-[320px] w-[260px] max-w-[calc(100vw-2rem)] rounded-[10px] border-border bg-white p-1.5 shadow-[0_8px_28px_rgba(0,0,0,0.12),0_1px_3px_rgba(0,0,0,0.06)]"
+        className="max-h-[320px] w-[260px] max-w-[calc(100vw-2rem)] rounded-[10px] border-border bg-background p-1.5 shadow-[0_8px_28px_rgba(0,0,0,0.12),0_1px_3px_rgba(0,0,0,0.06)]"
       >
         {selectedModel === null ? (
           <div className="px-2 py-1.5 text-xs text-muted-foreground">{label}</div>

@@ -64,7 +64,7 @@ export function Composer({
             lucia
           </div>
         )}
-        <div className="flex min-h-[54px] items-center gap-2 rounded-[27px] border border-border bg-white py-2 pr-[9px] pl-5 shadow-[0_2px_12px_rgba(0,0,0,0.05)] transition-[border-color,box-shadow] focus-within:border-[#b3b3b3] focus-within:shadow-[0_3px_16px_rgba(0,0,0,0.07)]">
+        <div className="flex min-h-[54px] items-center gap-2 rounded-[27px] border border-border bg-background py-2 pr-[9px] pl-5 shadow-[0_2px_12px_rgba(0,0,0,0.05)] transition-[border-color,box-shadow] focus-within:border-ring focus-within:shadow-[0_3px_16px_rgba(0,0,0,0.07)]">
           <Textarea
             value={input}
             onChange={(e) => onInputChange(e.target.value)}
@@ -89,7 +89,7 @@ export function Composer({
             <Button
               type="submit"
               size="icon"
-              className="size-9 flex-none rounded-full p-0 disabled:bg-[#ececec] disabled:text-[#a6a6a6] disabled:opacity-100"
+              className="size-9 flex-none rounded-full p-0 disabled:bg-hover disabled:text-muted-foreground disabled:opacity-100"
               aria-label="Send"
               disabled={sendDisabled}
             >

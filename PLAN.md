@@ -74,3 +74,63 @@ authoritative `usage` chunk), not on every timing update.
 - `pending` tool approvals and running tasks remain in-memory only; a restart
   drops them, which the interrupted-turn handling above covers.
 - Single-server assumption: no file locking for multiple processes.
+
+---
+
+# UI consistency cleanup (web)
+
+Audit of `web/src/components/{chat,composer,layout,sidebar}` for inconsistencies.
+Already done: raw hex grays replaced with tokens (`outline-ring`, `bg-hover`,
+`border-ring`, `stroke-border`), ToolCard warning color → `text-warning`,
+`bg-white` → `bg-background`, sidebar hover/disabled/font-weight normalization,
+dead `disabled:` classes removed from sidebar.
+
+Remaining:
+
+## 1. Disabled-state handling (composer)
+
+Two different philosophies for disabled controls:
+
+- `ModelSelector.tsx:34` — `disabled:opacity-60 disabled:cursor-default
+  disabled:hover:bg-transparent disabled:hover:text-muted-foreground`
+- `Composer.tsx:92` (send button) — `disabled:bg-hover
+  disabled:text-muted-foreground disabled:opacity-100` (custom disabled colors
+  instead of opacity)
+
+Pick one convention. If it's "custom disabled colors", ModelSelector should
+match; if it's opacity, the send button should drop `opacity-100` and use
+`disabled:opacity-50` (the value the sidebar settled on before those classes
+were removed as dead code).
+
+## 2. Font weights
+
+Arbitrary weights scattered alongside the standard scale:
+
+- `font-[550]` — `ToolCard.tsx:25`, `ReasoningBlock.tsx:50` (collapsible
+  trigger labels), `FolderPicker.tsx:82` (close X), `FolderPicker.tsx:126`
+- `font-[650]` — `FolderPicker.tsx:60` (dialog title)
+
+The sidebar standard is `font-medium` (500). Collapse 550 → `font-medium` and
+650 → `font-semibold` (or define real type-scale weights), so there's one
+weight vocabulary project-wide.
+
+## 3. Near-duplicate text sizes
+
+Five sizes within 2px of each other: `text-xs` (12px) ×9, `text-[12.5px]` ×7,
+`text-[13px]` ×10, `text-[13.5px]` ×1, `text-sm` (14px) ×4. Collapse to three
+(e.g. 12/13/14) unless a specific size is doing deliberate work — the 12.5px
+cluster is all composer trigger buttons and could just be `text-xs`.
+
+## 4. Focus styles
+
+Three different approaches:
+
+- Composer triggers (ContextUsage, FolderPicker, ModelSelector): custom
+  `focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring`
+- Composer textarea (`Composer.tsx:75`): kills the ring with
+  `focus-visible:ring-0` (the whole composer border lights up instead —
+  intentional, keep)
+- Sidebar buttons and session rows: no focus styles at all, browser default
+
+Give sidebar controls the same `focus-visible:outline-ring` treatment as the
+composer triggers so keyboard navigation looks consistent everywhere.

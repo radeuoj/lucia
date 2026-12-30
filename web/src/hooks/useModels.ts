@@ -88,11 +88,6 @@ export function useModels({
     }
   }
 
-  function resetForNewChat() {
-    setSessionModel(null);
-    setDraftModel(models[0] ?? null);
-  }
-
   return {
     models,
     contextWindows,
@@ -106,6 +101,5 @@ export function useModels({
     setDraftModel,
     setSessionModel,
     changeModel,
-    resetForNewChat,
   };
 }

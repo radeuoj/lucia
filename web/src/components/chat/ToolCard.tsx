@@ -42,7 +42,7 @@ export function ToolCard({ name, command, status, output }: ToolCardProps) {
               className={cn(
                 "shrink-0 font-sans text-[11px] font-semibold whitespace-nowrap",
                 (status === "error" || status === "denied") && "text-danger",
-                (status === "running" || status === "pending") && "text-[#8a5a00]",
+                (status === "running" || status === "pending") && "text-warning",
               )}
             >
               {STATUS_LABELS[status]}
@@ -65,7 +65,7 @@ export function ToolCard({ name, command, status, output }: ToolCardProps) {
               </code>
             </div>
             {output !== undefined && output !== "" && (
-              <pre className="m-0 max-h-[280px] overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] border-t border-border bg-white px-3 py-2.5 font-mono text-foreground">
+              <pre className="m-0 max-h-[280px] overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] border-t border-border bg-background px-3 py-2.5 font-mono text-foreground">
                 {output}
               </pre>
             )}

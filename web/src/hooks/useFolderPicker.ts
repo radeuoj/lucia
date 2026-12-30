@@ -63,12 +63,6 @@ export function useFolderPicker({ landing, onError }: UseFolderPickerOptions) {
     setPickerOpen(false);
   }
 
-  function resetForNewChat() {
-    setSessionCwd(null);
-    setDraftCwd(homeDir);
-    setPickerOpen(false);
-  }
-
   const activeCwd = landing ? draftCwd : sessionCwd;
   const folderLabel = activeCwd ? displayPath(activeCwd, homeDir) : landing ? "~" : "…";
 
@@ -86,6 +80,5 @@ export function useFolderPicker({ landing, onError }: UseFolderPickerOptions) {
     chooseFolder,
     closePicker,
     setSessionCwd,
-    resetForNewChat,
   };
 }
